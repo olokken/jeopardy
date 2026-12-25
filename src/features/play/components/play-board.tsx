@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { QuestionButton } from '@/features/game/components/question-button'
 import { getPoints, getRows, type Cell, type Game } from '@/features/game/game'
 
 export function PlayBoard({ game, onOpen }: { game: Game; onOpen: (cell: Cell) => void }) {
@@ -27,7 +27,10 @@ export function PlayBoard({ game, onOpen }: { game: Game; onOpen: (cell: Cell) =
           if (!question) return <div key={id} />
 
           return (
-            <Button
+            <QuestionButton
+              code={game.code}
+              cell={{ categoryId: id, row }}
+              revision={question.imageRevision}
               key={id}
               variant={question.isUsed ? 'outline' : 'default'}
               aria-label={`${name} for ${points}${question.isUsed ? ', used' : ''}`}
@@ -35,7 +38,7 @@ export function PlayBoard({ game, onOpen }: { game: Game; onOpen: (cell: Cell) =
               className={`h-full text-[clamp(1rem,3vw,3rem)] font-semibold tabular-nums ${question.isUsed ? 'opacity-30' : ''}`}
             >
               {points}
-            </Button>
+            </QuestionButton>
           )
         }),
       )}

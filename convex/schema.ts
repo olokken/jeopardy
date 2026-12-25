@@ -1,9 +1,24 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
+export const songValidator = v.optional(
+  v.object({
+    trackId: v.string(),
+    // Earlier song questions may still have timestamps until their next edit.
+    start: v.optional(v.string()),
+    end: v.optional(v.string()),
+  }),
+)
+
+export const imageSizeValidator = v.object({ width: v.number(), height: v.number() })
+
 const question = v.object({
+  song: songValidator,
   question: v.string(),
   answer: v.string(),
+  imageSize: v.optional(imageSizeValidator),
+  imageRevision: v.optional(v.string()),
+  imageId: v.optional(v.id('_storage')),
   isUsed: v.boolean(),
 })
 

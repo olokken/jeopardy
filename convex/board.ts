@@ -1,8 +1,10 @@
+import { imageSizeValidator, songValidator } from './schema'
+import { isStaticImage } from './image'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
-import { mutation } from './_generated/server'
+import { mutation, type MutationCtx } from './_generated/server'
 import { gameArgs, requireGame } from './access'
-import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionTextSchema } from './rules'
+import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema, willHaveImage } from './rules'
 
 type Category = Doc<'games'>['categories'][number]
 type Question = Category['questions'][number]
@@ -75,6 +77,14 @@ export const renameCategory = mutation({
   },
 })
 
+async function deleteImages(ctx: MutationCtx, questions: Question[]) {
+  await Promise.all(
+    questions.map(async (question) => {
+      if (question?.imageId) await ctx.storage.delete(question.imageId)
+    }),
+  )
+}
+
 export const deleteCategory = mutation({
   args: categoryArgs,
   returns: v.null(),
@@ -82,6 +92,8 @@ export const deleteCategory = mutation({
     const { _id, categories } = await requireGame(ctx, args)
     if (categories.length <= CATEGORY_LIMITS.min) throw new Error('Too few categories')
 
+    const category = categories.find(({ id }) => id === args.categoryId)
+    if (category) await deleteImages(ctx, category.questions)
     await ctx.db.patch('games', _id, {
       categories: categories.filter(({ id }) => id !== args.categoryId),
     })
@@ -113,6 +125,10 @@ export const deleteRow = mutation({
     const { _id, categories } = await requireGame(ctx, args)
     checkRow(categories, args.row)
     if (getRowCount(categories) <= ROW_LIMITS.min) throw new Error('Too few rows')
+    await deleteImages(
+      ctx,
+      categories.map((category) => category.questions[args.row] ?? null),
+    )
 
     await ctx.db.patch('games', _id, {
       categories: categories.map((category) => ({
@@ -124,15 +140,68 @@ export const deleteRow = mutation({
   },
 })
 
+function findQuestion(
+  categories: Category[],
+  { categoryId, row }: { categoryId: string; row: number },
+) {
+  return categories.find((category) => category.id === categoryId)?.questions[row]
+}
+
+const imageValidator = v.object({
+  size: imageSizeValidator,
+  type: v.union(v.literal('image/webp'), v.literal('image/avif')),
+  bytes: v.bytes(),
+})
+
+export const getImage = mutation({
+  args: { ...cellArgs, revision: v.string() },
+  returns: v.union(v.null(), v.object({ type: v.string(), bytes: v.bytes() })),
+  handler: async (ctx, args) => {
+    const { categories } = await requireGame(ctx, args)
+    const question = findQuestion(categories, args)
+    if (question?.imageRevision !== args.revision) return null
+    const id = question.imageId
+    const image = id && (await ctx.storage.get(id))
+    if (!image) throw new Error('Image unavailable')
+    return { type: image.type, bytes: await image.arrayBuffer() }
+  },
+})
+
 export const saveQuestion = mutation({
-  args: { ...cellArgs, question: v.string(), answer: v.string() },
+  args: {
+    ...cellArgs,
+    question: v.string(),
+    answer: v.string(),
+    song: songValidator,
+    image: v.optional(v.union(imageValidator, v.null())),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { _id, categories } = await requireGame(ctx, args)
-    const text = questionTextSchema.parse({ question: args.question, answer: args.answer })
+    const current = findQuestion(categories, args)
+    const { image } = args
+    const hasImage = willHaveImage(!!current?.imageId, image)
+    const { question, answer, song } = questionSchema.parse({ ...args, hasImage })
+    const imageSize = image?.size ?? current?.imageSize
+    let imageId = current?.imageId
+    if (image !== undefined) {
+      if (image && !isStaticImage(image.type, image.bytes)) throw new Error('Invalid image')
+      if (current) await deleteImages(ctx, [current])
+      imageId = image
+        ? await ctx.storage.store(new Blob([image.bytes], { type: image.type }))
+        : undefined
+    }
     await ctx.db.patch('games', _id, {
-      categories: updateQuestion(categories, args, (current) => ({
-        ...text,
+      categories: updateQuestion(categories, args, () => ({
+        question,
+        answer,
+        ...(song && { song }),
+        ...(imageId && {
+          imageId,
+          ...(imageSize && { imageSize }),
+          imageRevision:
+            !image && current?.imageRevision ? current.imageRevision : crypto.randomUUID(),
+        }),
         isUsed: current?.isUsed ?? false,
       })),
     })
@@ -145,6 +214,8 @@ export const clearQuestion = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { _id, categories } = await requireGame(ctx, args)
+    const current = findQuestion(categories, args)
+    if (current) await deleteImages(ctx, [current])
     await ctx.db.patch('games', _id, { categories: updateQuestion(categories, args, () => null) })
     return null
   },

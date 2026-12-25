@@ -30,6 +30,10 @@ mise exec -- pnpm dev
 
 With Mise activated in your shell, you can omit `mise exec --`. Open http://localhost:3000. When upgrading pnpm, update both `mise.toml` and the `packageManager` field in `package.json`.
 
+## Scanning song questions
+
+Add a Spotify track link to a question. During play, scan the QR code to open the track directly in Spotify, even when the board runs on localhost. Anyone who scans the code can see the track.
+
 ## Quality checks
 
 Run **`pnpm check`** before handing off a change. The Husky pre-commit hook and PR workflow run the same command.
