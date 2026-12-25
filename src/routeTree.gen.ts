@@ -10,33 +10,43 @@
 
 import { Route as rootRouteImport } from './app/root'
 import { Route as featuresHomeHomePageRouteImport } from './features/home/home-page'
+import { Route as featuresGameGamePageRouteImport } from './features/game/game-page'
 
 const featuresHomeHomePageRoute = featuresHomeHomePageRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const featuresGameGamePageRoute = featuresGameGamePageRouteImport.update({
+  id: '/games/$code',
+  path: '/games/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameGamePageRoute
 }
 export interface FileRoutesByTo {
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameGamePageRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameGamePageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/games/$code'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/games/$code'
+  id: '__root__' | '/' | '/games/$code'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   featuresHomeHomePageRoute: typeof featuresHomeHomePageRoute
+  featuresGameGamePageRoute: typeof featuresGameGamePageRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +58,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof featuresHomeHomePageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/games/$code': {
+      id: '/games/$code'
+      path: '/games/$code'
+      fullPath: '/games/$code'
+      preLoaderRoute: typeof featuresGameGamePageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   featuresHomeHomePageRoute: featuresHomeHomePageRoute,
+  featuresGameGamePageRoute: featuresGameGamePageRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

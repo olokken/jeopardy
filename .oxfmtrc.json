@@ -1,5 +1,5 @@
 {
   "singleQuote": true,
   "semi": false,
-  "ignorePatterns": ["src/routeTree.gen.ts", "apm.lock.yaml"]
+  "ignorePatterns": ["src/routeTree.gen.ts", "convex/_generated/**", "apm.lock.yaml"]
 }

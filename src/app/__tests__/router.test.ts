@@ -1,8 +1,10 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { getRouter } from '@/router'
+
+vi.mock('@/env/server', () => ({ env: { VITE_CONVEX_URL: 'http://127.0.0.1:3210' } }))
 
 async function renderPath(path: string) {
   const router = getRouter()

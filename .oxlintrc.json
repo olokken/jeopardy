@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["src/routeTree.gen.ts"],
+  "ignorePatterns": ["src/routeTree.gen.ts", "convex/_generated/**"],
   "jsPlugins": ["./lint/oxlint-plugin.ts"],
   "plugins": ["unicorn", "typescript", "oxc", "react", "promise"],
   "rules": {
