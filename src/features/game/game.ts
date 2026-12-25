@@ -2,18 +2,49 @@ import { z } from 'zod'
 
 export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 
-export const newQuestionSchema = z.object({
-  question: z.string().trim().min(1, 'Enter a question.').max(500),
-  answer: z.string().trim().min(1, 'Enter an answer.').max(500),
-})
-
 export interface Question {
-  id: string
   question: string
   answer: string
+  isUsed: boolean
+}
+
+export interface Category {
+  id: string
+  name: string
+  questions: (Question | null)[]
+}
+
+export interface Team {
+  id: string
+  name: string
+  score: number
 }
 
 export interface Game {
   code: string
-  questions: Question[]
+  rowCount: number
+  categories: Category[]
+  teams: Team[]
+}
+
+export interface Cell {
+  categoryId: string
+  row: number
+}
+
+export function getPoints(row: number) {
+  return (row + 1) * 100
+}
+
+export function getRows({ rowCount }: Game) {
+  return Array.from({ length: rowCount }, (_, row) => row)
+}
+
+export function findQuestion({ categories }: Game, { categoryId, row }: Cell) {
+  return categories.find(({ id }) => id === categoryId)?.questions[row] ?? null
+}
+
+export function countQuestions({ categories }: Game) {
+  return categories.flatMap(({ questions }) => questions).filter((question) => question !== null)
+    .length
 }

@@ -1,0 +1,76 @@
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { ConfirmButton } from './components/confirm-button'
+import { EditBoard } from './components/edit-board'
+import { GameNotFound } from './components/game-not-found'
+import { QuestionDialog } from './components/question-dialog'
+import { SaveError } from './components/save-error'
+import { TeamEditor } from './components/team-editor'
+import { countQuestions, type Cell } from './game'
+import { resetGame } from './game.functions'
+import { loadGame } from './load-game'
+import { useSave } from './use-save'
+
+export const Route = createFileRoute('/games/$code')({
+  loader: ({ params }) => loadGame(params.code),
+  component: EditPage,
+  notFoundComponent: GameNotFound,
+})
+
+function EditPage() {
+  const game = Route.useLoaderData()
+  const { save, hasFailed } = useSave()
+  const [openCell, setOpenCell] = useState<Cell>()
+  const { code, categories, rowCount } = game
+  const questionCount = countQuestions(game)
+
+  return (
+    <main className="mx-auto flex min-h-svh max-w-7xl flex-col gap-8 p-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <Link to="/" className="text-sm text-muted-foreground hover:underline">
+            Home
+          </Link>
+          <p className="mt-4 text-sm text-muted-foreground">Game code</p>
+          <h1 className="font-mono text-4xl font-semibold tracking-widest">{code}</h1>
+          <p className="text-sm text-muted-foreground">
+            Anyone with this code can see the answers and change the game.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            {`${questionCount} of ${categories.length * rowCount} questions written`}
+          </p>
+          <ConfirmButton
+            variant="outline"
+            size="lg"
+            title="Reset this game?"
+            description="All scores go back to zero and every question can be played again. Questions and team names stay."
+            action="Reset game"
+            onConfirm={() => save(() => resetGame({ data: { code } }))}
+          >
+            Reset game
+          </ConfirmButton>
+          {questionCount > 0 ? (
+            <Button asChild size="lg">
+              <Link to="/games/$code/play" params={{ code }}>
+                Play
+              </Link>
+            </Button>
+          ) : (
+            <Button size="lg" disabled>
+              Play
+            </Button>
+          )}
+        </div>
+      </header>
+      {hasFailed && <SaveError />}
+      <EditBoard game={game} save={save} onOpenCell={setOpenCell} />
+      <TeamEditor game={game} save={save} />
+      {openCell && (
+        <QuestionDialog game={game} cell={openCell} onClose={() => setOpenCell(undefined)} />
+      )}
+    </main>
+  )
+}

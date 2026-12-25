@@ -1,9 +1,13 @@
 import { v } from 'convex/values'
-import { mutation, query, type QueryCtx } from './_generated/server'
+import { mutation, query } from './_generated/server'
+import { checkServerKey, findGame, gameArgs, requireGame, serverArgs } from './access'
+import { gameFields } from './schema'
 
 // Leaves out characters that are easy to confuse when read aloud or typed: 0/O and 1/I/L.
 const CODE_CHARACTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 const CODE_LENGTH = 6
+const NEW_BOARD_SIZE = 5
+const NEW_TEAM_COUNT = 2
 
 function generateCode() {
   return Array.from({ length: CODE_LENGTH }, () =>
@@ -11,60 +15,57 @@ function generateCode() {
   ).join('')
 }
 
-async function findGame(ctx: QueryCtx, code: string) {
-  return await ctx.db
-    .query('games')
-    .withIndex('by_code', (q) => q.eq('code', code))
-    .unique()
-}
-
 export const create = mutation({
-  args: {},
+  args: serverArgs,
   returns: v.string(),
-  handler: async (ctx) => {
+  handler: async (ctx, { serverKey }) => {
+    checkServerKey(serverKey)
     let code = generateCode()
     while (await findGame(ctx, code)) {
       code = generateCode()
     }
-    await ctx.db.insert('games', { code })
+    await ctx.db.insert('games', {
+      code,
+      categories: Array.from({ length: NEW_BOARD_SIZE }, (_, index) => ({
+        id: crypto.randomUUID(),
+        name: `Category ${index + 1}`,
+        questions: Array.from({ length: NEW_BOARD_SIZE }, () => null),
+      })),
+      teams: Array.from({ length: NEW_TEAM_COUNT }, (_, index) => ({
+        id: crypto.randomUUID(),
+        name: `Team ${index + 1}`,
+        score: 0,
+      })),
+    })
     return code
   },
 })
 
 export const get = query({
-  args: { code: v.string() },
-  returns: v.union(
-    v.null(),
-    v.object({
-      code: v.string(),
-      questions: v.array(
-        v.object({ id: v.id('questions'), question: v.string(), answer: v.string() }),
-      ),
-    }),
-  ),
-  handler: async (ctx, { code }) => {
+  args: gameArgs,
+  returns: v.union(v.null(), v.object({ ...gameFields, rowCount: v.number() })),
+  handler: async (ctx, { serverKey, code }) => {
+    checkServerKey(serverKey)
     const game = await findGame(ctx, code)
     if (!game) return null
 
-    const questions = await ctx.db
-      .query('questions')
-      .withIndex('by_game', (q) => q.eq('gameId', game._id))
-      .collect()
-
-    return {
-      code: game.code,
-      questions: questions.map(({ _id, question, answer }) => ({ id: _id, question, answer })),
-    }
+    const { categories, teams } = game
+    return { code, categories, teams, rowCount: categories[0]?.questions.length ?? 0 }
   },
 })
 
-export const addQuestion = mutation({
-  args: { code: v.string(), question: v.string(), answer: v.string() },
-  returns: v.union(v.null(), v.id('questions')),
-  handler: async (ctx, { code, question, answer }) => {
-    const game = await findGame(ctx, code)
-    if (!game) return null
-
-    return await ctx.db.insert('questions', { gameId: game._id, question, answer })
+export const reset = mutation({
+  args: gameArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const game = await requireGame(ctx, args)
+    await ctx.db.patch('games', game._id, {
+      categories: game.categories.map((category) => ({
+        ...category,
+        questions: category.questions.map((question) => question && { ...question, isUsed: false }),
+      })),
+      teams: game.teams.map((team) => ({ ...team, score: 0 })),
+    })
+    return null
   },
 })

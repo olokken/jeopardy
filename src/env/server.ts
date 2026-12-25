@@ -5,7 +5,11 @@ import { z } from 'zod'
 export const env = createEnv({
   server: {
     VITE_CONVEX_URL: z.url(),
+    SERVER_KEY: z.string().min(1),
   },
-  runtimeEnv: import.meta.env,
+  runtimeEnv: {
+    ...import.meta.env,
+    SERVER_KEY: process.env.SERVER_KEY,
+  },
   emptyStringAsUndefined: true,
 })

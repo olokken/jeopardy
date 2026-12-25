@@ -1,0 +1,71 @@
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { GameNotFound } from '@/features/game/components/game-not-found'
+import { countQuestions, findQuestion, getPoints, type Cell } from '@/features/game/game'
+import { loadGame } from '@/features/game/load-game'
+import { FullScreenButton } from './components/full-screen-button'
+import { OpenQuestion } from './components/open-question'
+import { PlayBoard } from './components/play-board'
+import { Ranking } from './components/ranking'
+import { Scoreboard } from './components/scoreboard'
+
+export const Route = createFileRoute('/games/$code/play')({
+  loader: ({ params }) => loadGame(params.code),
+  component: PlayPage,
+  notFoundComponent: GameNotFound,
+})
+
+function PlayPage() {
+  const game = Route.useLoaderData()
+  const [openCell, setOpenCell] = useState<Cell | null>(null)
+  const [hasEnded, setHasEnded] = useState(false)
+  const openQuestion = openCell && findQuestion(game, openCell)
+
+  if (countQuestions(game) === 0) {
+    return (
+      <main className="mx-auto flex min-h-svh max-w-2xl flex-col items-start justify-center gap-4 p-6">
+        <h1 className="text-2xl font-semibold">This board has no questions yet</h1>
+        <Button asChild>
+          <Link to="/games/$code" params={{ code: game.code }}>
+            Write questions
+          </Link>
+        </Button>
+      </main>
+    )
+  }
+
+  if (hasEnded) {
+    return (
+      <main className="flex min-h-svh flex-col p-6">
+        <Ranking game={game} onClose={() => setHasEnded(false)} />
+      </main>
+    )
+  }
+
+  return (
+    <main className="flex h-svh flex-col gap-3 p-4">
+      {openCell && openQuestion ? (
+        <OpenQuestion
+          code={game.code}
+          cell={openCell}
+          categoryName={game.categories.find(({ id }) => id === openCell.categoryId)?.name ?? ''}
+          question={openQuestion}
+          onClose={() => setOpenCell(null)}
+        />
+      ) : (
+        <PlayBoard game={game} onOpen={setOpenCell} />
+      )}
+      <Scoreboard
+        game={game}
+        openPoints={openCell && openQuestion ? getPoints(openCell.row) : null}
+      />
+      <div className="flex justify-end gap-2">
+        <FullScreenButton />
+        <Button variant="ghost" onClick={() => setHasEnded(true)}>
+          End game
+        </Button>
+      </div>
+    </main>
+  )
+}

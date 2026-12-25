@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { cleanup, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { renderPath } from '@/features/game/__tests__/render-path'
+import type { Game } from '@/features/game/game'
+import { changeScore, getGame, setQuestionUsed, setScore } from '@/features/game/game.functions'
+
+vi.mock('@/env/server', () => ({
+  env: { VITE_CONVEX_URL: 'http://127.0.0.1:3210', SERVER_KEY: 'test-server-key' },
+}))
+vi.mock('@/features/game/game.functions')
+
+const game: Game = {
+  code: 'ABC234',
+  rowCount: 3,
+  categories: [
+    {
+      id: 'geography',
+      name: 'Geography',
+      questions: [
+        { question: 'Capital of Sweden?', answer: 'Stockholm', isUsed: true },
+        null,
+        { question: 'Capital of Norway?', answer: 'Oslo', isUsed: false },
+      ],
+    },
+  ],
+  teams: [
+    { id: 'red', name: 'Red', score: 100 },
+    { id: 'blue', name: 'Blue', score: 400 },
+    { id: 'green', name: 'Green', score: 400 },
+  ],
+}
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn())
+  vi.mocked(getGame).mockResolvedValue(game)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
+
+async function openNorway() {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+  await user.click(screen.getByRole('button', { name: 'Geography for 300' }))
+  return user
+}
+
+it('shows the board and scores without the code, questions, or answers', async () => {
+  await renderPath('/games/ABC234/play')
+
+  expect(screen.getByText('Geography')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Geography for 100, used' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /200/ })).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Score for Red').value).toBe('100')
+  expect(document.body.textContent).not.toMatch(/ABC234|Capital|Oslo|Stockholm/)
+})
+
+it('shows the answer only when the host asks for it', async () => {
+  const user = await openNorway()
+  expect(screen.getByText('Capital of Norway?')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/Oslo|ABC234/)
+
+  await user.click(screen.getByRole('button', { name: 'Show answer' }))
+
+  expect(screen.getByText('Oslo')).toBeTruthy()
+})
+
+it('marks a question as used when it is done', async () => {
+  const user = await openNorway()
+
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+
+  expect(setQuestionUsed).toHaveBeenCalledWith({
+    data: { code: 'ABC234', categoryId: 'geography', row: 2, isUsed: true },
+  })
+  expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
+})
+
+it('goes back to the board without using the question', async () => {
+  const user = await openNorway()
+
+  await user.click(screen.getByRole('button', { name: 'Back to board' }))
+
+  expect(setQuestionUsed).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
+})
+
+it('reopens a used question and marks it as unused', async () => {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+
+  await user.click(screen.getByRole('button', { name: 'Geography for 100, used' }))
+  expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Mark as unused' }))
+
+  expect(setQuestionUsed).toHaveBeenCalledWith({
+    data: { code: 'ABC234', categoryId: 'geography', row: 0, isUsed: false },
+  })
+})
+
+it('gives and takes the value of the open question', async () => {
+  const user = await openNorway()
+
+  await user.click(screen.getByRole('button', { name: 'Give Blue 300' }))
+  await user.click(screen.getByRole('button', { name: 'Take 300 from Red' }))
+
+  expect(changeScore).toHaveBeenCalledWith({
+    data: { code: 'ABC234', teamId: 'blue', amount: 300 },
+  })
+  expect(changeScore).toHaveBeenCalledWith({
+    data: { code: 'ABC234', teamId: 'red', amount: -300 },
+  })
+})
+
+it('saves a typed score and ignores text that is not a whole number', async () => {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+  const score = screen.getByLabelText<HTMLInputElement>('Score for Red')
+
+  await user.clear(score)
+  await user.type(score, 'ten{Enter}')
+  expect(setScore).not.toHaveBeenCalled()
+  expect(score.value).toBe('100')
+
+  await user.clear(score)
+  await user.type(score, '-250{Enter}')
+  expect(setScore).toHaveBeenCalledWith({ data: { code: 'ABC234', teamId: 'red', score: -250 } })
+})
+
+it('ranks the teams when the host ends the game, with ties sharing a place', async () => {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+
+  await user.click(screen.getByRole('button', { name: 'End game' }))
+
+  const places = screen.getAllByRole('listitem').map(({ textContent }) => textContent)
+  expect(places).toEqual(['1Blue400', '1Green400', '3Red100'])
+  await user.click(screen.getByRole('button', { name: 'Back to board' }))
+  expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
+})
+
+it('says so when there is nothing to play yet', async () => {
+  const emptyCategory = { id: 'music', name: 'Music', questions: [null, null, null] }
+  vi.mocked(getGame).mockResolvedValue({ ...game, categories: [emptyCategory] })
+
+  await renderPath('/games/ABC234/play')
+
+  expect(screen.getByText('This board has no questions yet')).toBeTruthy()
+})

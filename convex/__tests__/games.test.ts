@@ -5,50 +5,219 @@ import { api } from '../_generated/api'
 import schema from '../schema'
 
 const modules = import.meta.glob(['../**/*.{ts,js}', '!../**/*.test.ts'])
+const serverKey = 'test-server-key'
+const norway = { question: 'Capital of Norway?', answer: 'Oslo' }
 
-it('creates an empty game that can be found by its code', async () => {
+async function startGame() {
   const t = convexTest(schema, modules)
+  const code = await t.mutation(api.games.create, { serverKey })
+  const game = { serverKey, code }
 
-  const code = await t.mutation(api.games.create, {})
+  async function getGame() {
+    const found = await t.query(api.games.get, game)
+    if (!found) throw new Error('The game is missing')
+    return found
+  }
 
-  expect(code).toMatch(/^[2-9A-HJKMNP-Z]{6}$/)
-  await expect(t.query(api.games.get, { code })).resolves.toEqual({ code, questions: [] })
-})
+  async function getCategoryId(index: number) {
+    const id = (await getGame()).categories[index]?.id
+    if (!id) throw new Error(`Category ${index} is missing`)
+    return id
+  }
 
-it('returns the questions of a game in the order they were added', async () => {
-  const t = convexTest(schema, modules)
-  const code = await t.mutation(api.games.create, {})
+  async function getTeamId(index: number) {
+    const id = (await getGame()).teams[index]?.id
+    if (!id) throw new Error(`Team ${index} is missing`)
+    return id
+  }
 
-  await t.mutation(api.games.addQuestion, { code, question: 'Capital of Norway?', answer: 'Oslo' })
-  await t.mutation(api.games.addQuestion, { code, question: 'Two plus two?', answer: 'Four' })
+  return { t, game, getGame, getCategoryId, getTeamId }
+}
 
-  const game = await t.query(api.games.get, { code })
-  expect(game?.questions).toMatchObject([
-    { question: 'Capital of Norway?', answer: 'Oslo' },
-    { question: 'Two plus two?', answer: 'Four' },
+it('creates an empty five by five board with two teams', async () => {
+  const { game, getGame } = await startGame()
+
+  expect(game.code).toMatch(/^[2-9A-HJKMNP-Z]{6}$/)
+  const { code, rowCount, categories, teams } = await getGame()
+  expect(code).toBe(game.code)
+  expect(rowCount).toBe(5)
+  expect(categories.map(({ name }) => name)).toEqual([
+    'Category 1',
+    'Category 2',
+    'Category 3',
+    'Category 4',
+    'Category 5',
+  ])
+  expect(categories.map(({ questions }) => questions)).toEqual(
+    Array(5).fill([null, null, null, null, null]),
+  )
+  expect(teams).toMatchObject([
+    { name: 'Team 1', score: 0 },
+    { name: 'Team 2', score: 0 },
   ])
 })
 
-it('keeps the questions of different games apart', async () => {
-  const t = convexTest(schema, modules)
-  const code = await t.mutation(api.games.create, {})
-  const otherCode = await t.mutation(api.games.create, {})
+it('refuses requests without the right server key', async () => {
+  const { t, game } = await startGame()
+  const wrongKey = { ...game, serverKey: 'wrong' }
 
-  await t.mutation(api.games.addQuestion, { code, question: 'Capital of Norway?', answer: 'Oslo' })
-
-  const otherGame = await t.query(api.games.get, { code: otherCode })
-  expect(otherGame?.questions).toEqual([])
+  await expect(t.mutation(api.games.create, { serverKey: 'wrong' })).rejects.toThrow('server key')
+  await expect(t.query(api.games.get, wrongKey)).rejects.toThrow('server key')
+  await expect(t.mutation(api.board.addRow, wrongKey)).rejects.toThrow('server key')
 })
 
 it('finds and changes nothing when the code is unknown', async () => {
-  const t = convexTest(schema, modules)
+  const { t } = await startGame()
+  const unknown = { serverKey, code: 'NOGAME' }
 
-  const questionId = await t.mutation(api.games.addQuestion, {
-    code: 'NOGAME',
-    question: 'Capital of Norway?',
-    answer: 'Oslo',
+  await expect(t.query(api.games.get, unknown)).resolves.toBeNull()
+  await expect(t.mutation(api.board.addRow, unknown)).rejects.toThrow('No game')
+})
+
+it('saves, changes, and clears a question in its own game only', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const otherCode = await t.mutation(api.games.create, { serverKey })
+  const cell = { ...game, categoryId: await getCategoryId(1), row: 2 }
+
+  await t.mutation(api.board.saveQuestion, { ...cell, question: ' Capital? ', answer: ' Bergen ' })
+  expect((await getGame()).categories[1]?.questions[2]).toEqual({
+    question: 'Capital?',
+    answer: 'Bergen',
+    isUsed: false,
   })
 
-  expect(questionId).toBeNull()
-  await expect(t.query(api.games.get, { code: 'NOGAME' })).resolves.toBeNull()
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  expect((await getGame()).categories[1]?.questions[2]).toMatchObject(norway)
+  const otherGame = await t.query(api.games.get, { serverKey, code: otherCode })
+  expect(otherGame?.categories[1]?.questions[2]).toBeNull()
+
+  await t.mutation(api.board.clearQuestion, cell)
+  expect((await getGame()).categories[1]?.questions[2]).toBeNull()
+})
+
+it('refuses blank or overlong text and cells outside the board', async () => {
+  const { t, game, getCategoryId, getTeamId } = await startGame()
+  const categoryId = await getCategoryId(0)
+  const teamId = await getTeamId(0)
+  const cell = { ...game, categoryId, row: 0, ...norway }
+
+  await expect(t.mutation(api.board.saveQuestion, { ...cell, answer: ' ' })).rejects.toThrow()
+  await expect(
+    t.mutation(api.board.saveQuestion, { ...cell, question: 'a'.repeat(501) }),
+  ).rejects.toThrow()
+  await expect(t.mutation(api.board.saveQuestion, { ...cell, row: 5 })).rejects.toThrow()
+  await expect(t.mutation(api.board.saveQuestion, { ...cell, row: 0.5 })).rejects.toThrow()
+  await expect(
+    t.mutation(api.board.saveQuestion, { ...cell, categoryId: 'unknown' }),
+  ).rejects.toThrow()
+  await expect(
+    t.mutation(api.board.renameCategory, { ...game, categoryId, name: '' }),
+  ).rejects.toThrow()
+  await expect(
+    t.mutation(api.teams.rename, { ...game, teamId, name: 'a'.repeat(41) }),
+  ).rejects.toThrow()
+})
+
+it('moves the questions below a deleted row up', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const categoryId = await getCategoryId(0)
+  await t.mutation(api.board.saveQuestion, { ...game, categoryId, row: 3, ...norway })
+
+  await t.mutation(api.board.deleteRow, { ...game, row: 1 })
+
+  const { rowCount, categories } = await getGame()
+  expect(rowCount).toBe(4)
+  expect(categories[0]?.questions[2]).toMatchObject(norway)
+  expect(categories[0]?.questions).toHaveLength(4)
+  expect(categories[4]?.questions).toHaveLength(4)
+})
+
+it('keeps between one and ten rows', async () => {
+  const { t, game, getGame } = await startGame()
+
+  for (let row = 5; row < 10; row++) await t.mutation(api.board.addRow, game)
+  await expect(t.mutation(api.board.addRow, game)).rejects.toThrow()
+  expect((await getGame()).categories[0]?.questions).toHaveLength(10)
+
+  for (let row = 9; row > 0; row--) await t.mutation(api.board.deleteRow, { ...game, row })
+  await expect(t.mutation(api.board.deleteRow, { ...game, row: 0 })).rejects.toThrow()
+  expect((await getGame()).rowCount).toBe(1)
+})
+
+it('adds, renames, and deletes categories, keeping between one and six', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  await t.mutation(api.board.addRow, game)
+  await t.mutation(api.board.addCategory, game)
+  await expect(t.mutation(api.board.addCategory, game)).rejects.toThrow()
+  const added = (await getGame()).categories[5]
+  expect(added).toMatchObject({ name: 'Category 6', questions: Array(6).fill(null) })
+
+  const categoryId = await getCategoryId(5)
+  await t.mutation(api.board.renameCategory, { ...game, categoryId, name: ' Geography ' })
+  for (let count = 6; count > 1; count--) {
+    await t.mutation(api.board.deleteCategory, { ...game, categoryId: await getCategoryId(0) })
+  }
+  await expect(t.mutation(api.board.deleteCategory, { ...game, categoryId })).rejects.toThrow()
+  expect((await getGame()).categories).toMatchObject([{ id: categoryId, name: 'Geography' }])
+})
+
+it('adds, renames, and deletes teams, keeping between two and six', async () => {
+  const { t, game, getGame, getTeamId } = await startGame()
+  for (let count = 2; count < 6; count++) await t.mutation(api.teams.add, game)
+  await expect(t.mutation(api.teams.add, game)).rejects.toThrow()
+
+  const teamId = await getTeamId(5)
+  await t.mutation(api.teams.rename, { ...game, teamId, name: ' Oslo ' })
+  for (let count = 6; count > 2; count--) {
+    await t.mutation(api.teams.remove, { ...game, teamId: await getTeamId(0) })
+  }
+  await expect(t.mutation(api.teams.remove, { ...game, teamId })).rejects.toThrow()
+  expect((await getGame()).teams).toMatchObject([{ name: 'Team 5' }, { name: 'Oslo' }])
+})
+
+it('changes the score of one team by an amount or to a typed value', async () => {
+  const { t, game, getGame, getTeamId } = await startGame()
+  const first = { ...game, teamId: await getTeamId(0) }
+  const second = { ...game, teamId: await getTeamId(1) }
+
+  await t.mutation(api.teams.changeScore, { ...first, amount: 300 })
+  await t.mutation(api.teams.changeScore, { ...first, amount: -500 })
+  await t.mutation(api.teams.setScore, { ...second, score: 1250 })
+
+  expect((await getGame()).teams).toMatchObject([{ score: -200 }, { score: 1250 }])
+  await expect(t.mutation(api.teams.setScore, { ...second, score: 1.5 })).rejects.toThrow()
+  await expect(t.mutation(api.teams.setScore, { ...second, score: NaN })).rejects.toThrow()
+})
+
+it('marks questions as used and back, and keeps that when the text is edited', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await expect(t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })).rejects.toThrow()
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+
+  await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, answer: 'Oslo!' })
+  expect((await getGame()).categories[0]?.questions[0]).toMatchObject({
+    answer: 'Oslo!',
+    isUsed: true,
+  })
+
+  await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: false })
+  expect((await getGame()).categories[0]?.questions[0]?.isUsed).toBe(false)
+})
+
+it('resets scores and used questions but keeps questions and team names', async () => {
+  const { t, game, getGame, getCategoryId, getTeamId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const teamId = await getTeamId(0)
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })
+  await t.mutation(api.teams.rename, { ...game, teamId, name: 'Oslo' })
+  await t.mutation(api.teams.setScore, { ...game, teamId, score: 700 })
+
+  await t.mutation(api.games.reset, game)
+
+  const { categories, teams } = await getGame()
+  expect(categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
+  expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })

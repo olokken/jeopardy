@@ -1,6 +1,6 @@
 # Jeopardy
 
-Create a Jeopardy game, get a code, and use the code to add questions and answers.
+Create a Jeopardy game, get a code, and use the code to build a board with categories and questions. Then play it on one shared screen, with a host who opens questions and keeps score.
 
 Built with TanStack Start with server-side rendering, shadcn/ui on Tailwind CSS, T3 Env, and [Convex](https://convex.dev) for storage.
 
@@ -14,7 +14,15 @@ mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm exec convex dev
 ```
 
-Leave Convex running. It creates `.env.local` on the first run, pushes changes in `convex/`, and lets you choose between a Convex account and a local database. Then start the app in a second terminal:
+Leave Convex running. It creates `.env.local` on the first run, pushes changes in `convex/`, and lets you choose between a Convex account and a local database. It stops with an error until the server key is set. The app sends this key with every request, and Convex refuses requests without it. Set the same value in both places from a second terminal:
+
+```sh
+key=$(openssl rand -hex 32)
+echo "SERVER_KEY=$key" >> .env.local
+mise exec -- pnpm exec convex env set SERVER_KEY "$key"
+```
+
+Then start the app:
 
 ```sh
 mise exec -- pnpm dev
@@ -41,7 +49,7 @@ After changing `src/routes.ts`, run `pnpm dev` or `pnpm build` to regenerate `sr
 - `src/features`: one folder per page, with its page file, `components/`, `__tests__/`, and helpers.
 - `convex`: the database schema and the functions that read and write it. Commit `convex/_generated`.
 - `src/lib`: code that belongs to no feature, such as the Convex client.
-- `src/env`: validated environment variables. `VITE_APP_NAME` defaults to `Jeopardy`. `VITE_CONVEX_URL` is required and is built into the server code, so set it before `pnpm build`.
+- `src/env`: validated environment variables. `VITE_APP_NAME` defaults to `Jeopardy`. `VITE_CONVEX_URL` is required and is built into the server code, so set it before `pnpm build`. `SERVER_KEY` is read when the server runs, and must match the value in the Convex deployment.
 
 See [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) for the rules on where code belongs.
 
