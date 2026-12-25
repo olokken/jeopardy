@@ -392,6 +392,60 @@ it('shares play state and ignores actions from a previous opening', async () => 
   expect((await getGame()).teams[0]?.score).toBe(0)
 })
 
+it('moves a question to an empty row and swaps it with an open question', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })
+  const version = (await getGame()).version
+  await t.mutation(api.board.moveQuestion, { ...cell, toRow: 2, version })
+  expect((await getGame()).categories[0]?.questions[0]).toBeNull()
+
+  const france = { question: 'Capital of France?', answer: 'Paris' }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...france })
+  await t.mutation(api.games.play, {
+    ...game,
+    action: { type: 'open', categoryId: cell.categoryId, row: 0, id: 'first' },
+  })
+  const swap = { ...cell, row: 2, toRow: 0, version: (await getGame()).version }
+  await t.mutation(api.board.moveQuestion, swap)
+  await expect(t.mutation(api.board.moveQuestion, swap)).rejects.toThrow('Game changed')
+  const saved = await getGame()
+  expect(saved.categories[0]?.questions[0]).toEqual({ ...norway, isUsed: true })
+  expect(saved.categories[0]?.questions[2]).toEqual({ ...france, isUsed: false })
+  expect(saved.play).toMatchObject({ row: 2, id: 'first' })
+})
+
+it('rejects an empty source or a missing destination without changing the board', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  const before = await getGame()
+  await expect(
+    t.mutation(api.board.moveQuestion, { ...cell, row: 1, toRow: 0, version: before.version }),
+  ).rejects.toThrow('No question')
+  await expect(
+    t.mutation(api.board.moveQuestion, { ...cell, toRow: 5, version: before.version }),
+  ).rejects.toThrow('No such row')
+  expect(await getGame()).toEqual(before)
+})
+
+it('keeps the image and song available at the new point value', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: '0123456789abcdefghijkl' }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image, song })
+  const before = await getGame()
+  const revision = before.categories[0]?.questions[0]?.imageRevision
+  if (!revision) throw new Error('Missing revision')
+
+  await t.mutation(api.board.moveQuestion, { ...cell, toRow: 3, version: before.version })
+
+  expect(await t.mutation(api.board.getImage, { ...cell, revision })).toBeNull()
+  expect(await t.mutation(api.board.getImage, { ...cell, row: 3, revision })).toEqual(imageBytes)
+  expect((await getGame()).categories[0]?.questions[3]?.song).toEqual(song)
+})
+
 it('keeps clue and answer images independent and requires an answer after removal', async () => {
   const { t, game, getGame, getCategoryId } = await startGame()
   const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }

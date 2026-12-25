@@ -11,6 +11,7 @@ import {
   deleteRow,
   getGame,
   getQuestionImage,
+  moveQuestion,
   renameTeam,
   resetGame,
   saveQuestion,
@@ -514,6 +515,41 @@ it('restores a failed draft without interrupting the next question', async () =>
   await user.keyboard('{Escape}')
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByDisplayValue('Oslo!')).toBeTruthy()
+})
+
+it('moves a question to the dropped point value and keeps it there after refresh', async () => {
+  await renderPath('/games/ABC234')
+  const source = screen.getByRole('button', { name: 'Geography for 100' })
+  const target = screen.getByRole('button', { name: 'Geography for 200, empty' })
+  expect(source.draggable).toBe(true)
+  const saved = structuredClone(game)
+  saved.categories[0]?.questions.reverse()
+  vi.mocked(getGame).mockResolvedValue(saved)
+
+  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+  fireEvent.dragOver(target)
+  fireEvent.drop(target)
+
+  expect(moveQuestion).toHaveBeenCalledWith({
+    data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
+  })
+  const moved = await screen.findByRole('button', { name: 'Geography for 200' })
+  expect(within(moved).getByText('Oslo')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Geography for 100, empty' })).toBeTruthy()
+})
+
+it('ignores drops in another category and keeps the question if saving fails', async () => {
+  vi.mocked(moveQuestion).mockRejectedValue(new Error('offline'))
+  await renderPath('/games/ABC234')
+  const source = screen.getByRole('button', { name: 'Geography for 100' })
+  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+  fireEvent.drop(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  expect(moveQuestion).not.toHaveBeenCalled()
+
+  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+  fireEvent.drop(screen.getByRole('button', { name: 'Geography for 200, empty' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not save')
+  expect(within(source).getByText('Oslo')).toBeTruthy()
 })
 
 it('pastes an image into the answer and saves it without answer text', async () => {

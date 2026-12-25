@@ -1,9 +1,16 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react'
-import { Fragment } from 'react'
+import { Fragment, useState, type DragEvent } from 'react'
 import { CATEGORY_LIMITS, NAME_MAX_LENGTH, ROW_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { findCategory, getPoints, getRows, type Category, type Cell, type Game } from '../game'
-import { addCategory, addRow, deleteCategory, deleteRow, renameCategory } from '../game.functions'
+import {
+  addCategory,
+  addRow,
+  deleteCategory,
+  deleteRow,
+  moveQuestion,
+  renameCategory,
+} from '../game.functions'
 import { pendingId, isPendingId, type Save } from '../use-save'
 import { QuestionButton } from './question-button'
 import { ConfirmButton } from './confirm-button'
@@ -27,9 +34,23 @@ export function EditBoard({
   onOpenCell,
 }: EditBoardProps) {
   const { code, categories, rowCount } = game
+  const [dragged, setDragged] = useState<Cell & { version: number }>()
+  const canMove = !isSaving && dialogs.length === 0 && rowCount > 1
+
+  function dropQuestion(toRow: number) {
+    setDragged(undefined)
+    if (!dragged || !canMove) return
+    save(() => moveQuestion({ data: { code, ...dragged, toRow } }))
+  }
 
   return (
     <section className="flex flex-col gap-4">
+      {rowCount > 1 && (
+        <p className="text-sm text-muted-foreground">
+          Drag a question within its category to change its points. Drop it on another question to
+          swap them.
+        </p>
+      )}
       <div className="-m-1 overflow-x-auto p-1">
         <div
           className="grid gap-2"
@@ -96,6 +117,16 @@ export function EditBoard({
                     row >= savedRows ||
                     dialogs.some((cell) => cell.categoryId === category.id && cell.row === row)
                   }
+                  canMove={canMove}
+                  onDragStart={() =>
+                    setDragged({ categoryId: category.id, row, version: game.version ?? 0 })
+                  }
+                  onDragEnd={() => setDragged(undefined)}
+                  onDrop={
+                    canMove && dragged?.categoryId === category.id && dragged.row !== row
+                      ? () => dropQuestion(row)
+                      : undefined
+                  }
                   category={category}
                   row={row}
                   onOpen={() => onOpenCell({ categoryId: category.id, row })}
@@ -148,20 +179,46 @@ interface EditCellProps {
   category: Category
   row: number
   onOpen: () => void
+  canMove: boolean
+  onDragStart: () => void
+  onDragEnd: () => void
+  onDrop: (() => void) | undefined
 }
 
-function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
+function EditCell({
+  disabled,
+  code,
+  category,
+  row,
+  onOpen,
+  canMove,
+  onDragStart,
+  onDragEnd,
+  onDrop,
+}: EditCellProps) {
   const question = category.questions[row]
   const label = `${category.name} for ${getPoints(row)}`
+
+  const dropProps = onDrop && {
+    onDragOver(event: DragEvent) {
+      event.preventDefault()
+    },
+    onDrop(event: DragEvent) {
+      event.preventDefault()
+      onDrop()
+    },
+    'data-drop-target': true,
+  }
 
   if (!question) {
     return (
       <Button
+        {...dropProps}
         variant="outline"
         aria-label={`${label}, empty`}
         disabled={disabled}
         onClick={onOpen}
-        className="h-auto min-h-20 border-dashed text-muted-foreground"
+        className="h-auto min-h-20 data-drop-target:ring-2 data-drop-target:ring-primary/40 border-dashed text-muted-foreground"
       >
         <PlusIcon />
       </Button>
@@ -172,6 +229,14 @@ function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
     question.imageRevision || question.imageSize ? 'Image' : question.song ? 'Song' : null
   return (
     <QuestionButton
+      {...dropProps}
+      draggable={canMove && !disabled}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('application/x-jeopardy-question', label)
+        onDragStart()
+      }}
+      onDragEnd={onDragEnd}
       code={code}
       cell={{ categoryId: category.id, row }}
       revision={question.imageRevision}
@@ -179,7 +244,7 @@ function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
       aria-label={media ? `${label}, ${media.toLowerCase()}` : label}
       disabled={disabled}
       onClick={onOpen}
-      className="h-auto min-h-20 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
+      className="h-auto min-h-20 data-drop-target:ring-2 data-drop-target:ring-primary/40 [&[draggable=true]]:cursor-grab flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >
       {media && <span className="text-xs text-muted-foreground">{media}</span>}
       <span className="line-clamp-4">{question.question}</span>
