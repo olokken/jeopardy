@@ -6,7 +6,7 @@ import { api } from '../../../convex/_generated/api'
 import { nameSchema, questionFieldsSchema, scoreSchema } from '../../../convex/rules'
 import { env } from '@/env/server'
 import { convex } from '@/lib/convex.server'
-import { gameCodeSchema, type Game } from './game'
+import { gameCodeSchema, liveGameSchema, cellSchema as positionSchema, type Game } from './game'
 
 const gameSchema = z.object({ code: gameCodeSchema })
 const categorySchema = gameSchema.extend({ categoryId: z.string() })
@@ -24,19 +24,25 @@ export const getGame = createServerFn({ method: 'GET' })
     if (!code.success) return null
 
     const game = await convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: code.data })
-    if (!game) return null
-    return {
-      ...game,
-      categories: game.categories.map((category) => ({
-        ...category,
-        questions: category.questions.map((question) => {
-          if (!question) return null
-          const { imageId: _imageId, ...fields } = question
-          return fields
-        }),
-      })),
-    }
+    return game && liveGameSchema.parse(game)
   })
+
+export const playGame = createServerFn({ method: 'POST' })
+  .validator(
+    gameSchema.extend({
+      action: z.discriminatedUnion('type', [
+        positionSchema.extend({ type: z.literal('open'), id: z.string() }),
+        z.object({ type: z.literal('reveal'), id: z.string() }),
+        z.object({ type: z.literal('close'), id: z.string() }),
+        z.object({ type: z.literal('end') }),
+        z.object({ type: z.literal('resume') }),
+      ]),
+    }),
+  )
+  .handler(
+    async ({ data }) =>
+      await convex.mutation(api.games.play, { ...data, serverKey: env.SERVER_KEY }),
+  )
 
 export const resetGame = createServerFn({ method: 'POST' })
   .validator(gameSchema)
@@ -129,7 +135,7 @@ export const clearQuestion = createServerFn({ method: 'POST' })
   )
 
 export const setQuestionUsed = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend({ isUsed: z.boolean() }))
+  .validator(cellSchema.extend({ id: z.string(), isUsed: z.boolean() }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.setQuestionUsed, { ...data, serverKey: env.SERVER_KEY }),
@@ -157,7 +163,7 @@ export const deleteTeam = createServerFn({ method: 'POST' })
   )
 
 export const changeScore = createServerFn({ method: 'POST' })
-  .validator(teamSchema.extend({ amount: scoreSchema }))
+  .validator(teamSchema.extend({ id: z.string(), amount: scoreSchema }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.changeScore, { ...data, serverKey: env.SERVER_KEY }),

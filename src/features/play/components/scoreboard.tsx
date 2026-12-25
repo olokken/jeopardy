@@ -16,14 +16,16 @@ export function Scoreboard({
   game,
   openPoints,
 }: {
-  save: Save
+  save: Save | undefined
   game: Game
   openPoints: number | null
 }) {
   const { code, teams } = game
 
   function handleChange(teamId: string, amount: number) {
-    save(() => changeScore({ data: { code, teamId, amount } }), {
+    if (!save || game.play?.type !== 'question') return
+    const id = game.play.id
+    save(() => changeScore({ data: { code, teamId, amount, id } }), {
       update(draft) {
         const team = findTeam(draft, teamId)
         if (team) team.score += amount
@@ -39,42 +41,46 @@ export function Scoreboard({
             <Card size="sm">
               <CardContent className="flex flex-col items-center gap-1">
                 <p className="w-full truncate text-center font-medium">{name}</p>
-                <div className="flex w-full items-center gap-1">
-                  {openPoints !== null && (
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      aria-label={`Take ${openPoints} from ${name}`}
-                      onClick={() => handleChange(id, -openPoints)}
-                    >
-                      <MinusIcon />
-                    </Button>
-                  )}
-                  <EditableValue
-                    label={`Score for ${name}`}
-                    value={String(score)}
-                    isValid={isScore}
-                    onSave={(value) =>
-                      save(() => setScore({ data: { code, teamId: id, score: Number(value) } }), {
-                        update(draft) {
-                          const team = findTeam(draft, id)
-                          if (team) team.score = Number(value)
-                        },
-                      })
-                    }
-                    className="border-transparent text-center text-2xl font-semibold tabular-nums md:text-2xl"
-                  />
-                  {openPoints !== null && (
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      aria-label={`Give ${name} ${openPoints}`}
-                      onClick={() => handleChange(id, openPoints)}
-                    >
-                      <PlusIcon />
-                    </Button>
-                  )}
-                </div>
+                {!save ? (
+                  <p className="text-2xl font-semibold tabular-nums">{score}</p>
+                ) : (
+                  <div className="flex w-full items-center gap-1">
+                    {openPoints !== null && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label={`Take ${openPoints} from ${name}`}
+                        onClick={() => handleChange(id, -openPoints)}
+                      >
+                        <MinusIcon />
+                      </Button>
+                    )}
+                    <EditableValue
+                      label={`Score for ${name}`}
+                      value={String(score)}
+                      isValid={isScore}
+                      onSave={(value) =>
+                        save(() => setScore({ data: { code, teamId: id, score: Number(value) } }), {
+                          update(draft) {
+                            const team = findTeam(draft, id)
+                            if (team) team.score = Number(value)
+                          },
+                        })
+                      }
+                      className="border-transparent text-center text-2xl font-semibold tabular-nums md:text-2xl"
+                    />
+                    {openPoints !== null && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label={`Give ${name} ${openPoints}`}
+                        onClick={() => handleChange(id, openPoints)}
+                      >
+                        <PlusIcon />
+                      </Button>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </li>

@@ -24,7 +24,7 @@ interface Change extends SaveOptions {
 
 export type Save = ReturnType<typeof useSave>['save']
 
-export function useSave(loaded: Game) {
+export function useSave(loaded: Game, disconnected: boolean) {
   const router = useRouter()
   const queue = useRef<Change[]>([])
   const [batch, setBatch] = useState<{ base: Game; changes: Change[] }>()
@@ -32,6 +32,7 @@ export function useSave(loaded: Game) {
   const [hasFailed, setHasFailed] = useState(false)
 
   function save(request: Change['request'], options: SaveOptions = {}) {
+    if (disconnected) return
     const change = { request, ...options }
     const pending = queue.current
     if (!pending.length) setHasFailed(false)

@@ -1,42 +1,40 @@
 import { z } from 'zod'
-import type { questionFieldsSchema } from '../../../convex/rules'
+import { questionFieldsSchema } from '../../../convex/rules'
 
 export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 
-export interface ImageSize {
-  width: number
-  height: number
-}
-
-export type Question = z.infer<typeof questionFieldsSchema> & {
-  isUsed: boolean
-  imageSize?: ImageSize
-  imageRevision?: string
-}
-
-export interface Category {
-  id: string
-  name: string
-  questions: (Question | null)[]
-}
-
-export interface Team {
-  id: string
-  name: string
-  score: number
-}
-
-export interface Game {
-  code: string
-  rowCount: number
-  categories: Category[]
-  teams: Team[]
-}
-
-export interface Cell {
-  categoryId: string
-  row: number
-}
+const imageSizeSchema = z.object({ width: z.number(), height: z.number() })
+const questionSchema = questionFieldsSchema.extend({
+  isUsed: z.boolean(),
+  imageSize: imageSizeSchema.exactOptional(),
+  imageRevision: z.string().exactOptional(),
+})
+const categorySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  questions: z.array(questionSchema.nullable()),
+})
+const teamSchema = z.object({ id: z.string(), name: z.string(), score: z.number() })
+export const cellSchema = z.object({ categoryId: z.string(), row: z.int().min(0) })
+export const liveGameSchema = z.object({
+  code: gameCodeSchema,
+  version: z.int().exactOptional(),
+  rowCount: z.int(),
+  categories: z.array(categorySchema),
+  teams: z.array(teamSchema),
+  play: z
+    .union([
+      z.object({ type: z.literal('ranking') }),
+      cellSchema.extend({ type: z.literal('question'), id: z.string(), revealed: z.boolean() }),
+    ])
+    .exactOptional(),
+})
+export type ImageSize = z.infer<typeof imageSizeSchema>
+export type Question = z.infer<typeof questionSchema>
+export type Category = z.infer<typeof categorySchema>
+export type Team = z.infer<typeof teamSchema>
+export type Game = z.infer<typeof liveGameSchema>
+export type Cell = z.infer<typeof cellSchema>
 
 export function getPoints(row: number) {
   return (row + 1) * 100

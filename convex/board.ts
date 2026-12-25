@@ -3,7 +3,7 @@ import { isStaticImage } from './image'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { mutation, type MutationCtx } from './_generated/server'
-import { gameArgs, requireGame } from './access'
+import { gameArgs, patchGame, requireGame } from './access'
 import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema, willHaveImage } from './rules'
 
 type Category = Doc<'games'>['categories'][number]
@@ -48,7 +48,8 @@ export const addCategory = mutation({
   args: gameArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     if (categories.length >= CATEGORY_LIMITS.max) throw new Error('Too many categories')
 
     const category = {
@@ -56,7 +57,7 @@ export const addCategory = mutation({
       name: `Category ${categories.length + 1}`,
       questions: Array.from({ length: getRowCount(categories) }, () => null),
     }
-    await ctx.db.patch('games', _id, { categories: [...categories, category] })
+    await patchGame(ctx, game, { categories: [...categories, category] })
     return null
   },
 })
@@ -65,9 +66,10 @@ export const renameCategory = mutation({
   args: { ...categoryArgs, name: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     const name = nameSchema.parse(args.name)
-    await ctx.db.patch('games', _id, {
+    await patchGame(ctx, game, {
       categories: updateCategory(categories, args.categoryId, (category) => ({
         ...category,
         name,
@@ -89,12 +91,15 @@ export const deleteCategory = mutation({
   args: categoryArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     if (categories.length <= CATEGORY_LIMITS.min) throw new Error('Too few categories')
 
     const category = categories.find(({ id }) => id === args.categoryId)
     if (category) await deleteImages(ctx, category.questions)
-    await ctx.db.patch('games', _id, {
+    await patchGame(ctx, game, {
+      ...(game.play?.type === 'question' &&
+        game.play.categoryId === args.categoryId && { play: undefined }),
       categories: categories.filter(({ id }) => id !== args.categoryId),
     })
     return null
@@ -105,10 +110,11 @@ export const addRow = mutation({
   args: gameArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     if (getRowCount(categories) >= ROW_LIMITS.max) throw new Error('Too many rows')
 
-    await ctx.db.patch('games', _id, {
+    await patchGame(ctx, game, {
       categories: categories.map((category) => ({
         ...category,
         questions: [...category.questions, null],
@@ -122,7 +128,8 @@ export const deleteRow = mutation({
   args: { ...gameArgs, row: v.number() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     checkRow(categories, args.row)
     if (getRowCount(categories) <= ROW_LIMITS.min) throw new Error('Too few rows')
     await deleteImages(
@@ -130,7 +137,12 @@ export const deleteRow = mutation({
       categories.map((category) => category.questions[args.row] ?? null),
     )
 
-    await ctx.db.patch('games', _id, {
+    const { play } = game
+    await patchGame(ctx, game, {
+      ...(play?.type === 'question' &&
+        play.row >= args.row && {
+          play: play.row === args.row ? undefined : { ...play, row: play.row - 1 },
+        }),
       categories: categories.map((category) => ({
         ...category,
         questions: category.questions.filter((_, index) => index !== args.row),
@@ -177,7 +189,8 @@ export const saveQuestion = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     const current = findQuestion(categories, args)
     const { image } = args
     const hasImage = willHaveImage(!!current?.imageId, image)
@@ -191,7 +204,7 @@ export const saveQuestion = mutation({
         ? await ctx.storage.store(new Blob([image.bytes], { type: image.type }))
         : undefined
     }
-    await ctx.db.patch('games', _id, {
+    await patchGame(ctx, game, {
       categories: updateQuestion(categories, args, () => ({
         question,
         answer,
@@ -213,20 +226,36 @@ export const clearQuestion = mutation({
   args: cellArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
+    const game = await requireGame(ctx, args)
+    const { categories } = game
     const current = findQuestion(categories, args)
     if (current) await deleteImages(ctx, [current])
-    await ctx.db.patch('games', _id, { categories: updateQuestion(categories, args, () => null) })
+    await patchGame(ctx, game, {
+      ...(game.play?.type === 'question' &&
+        game.play.categoryId === args.categoryId &&
+        game.play.row === args.row && { play: undefined }),
+      categories: updateQuestion(categories, args, () => null),
+    })
     return null
   },
 })
 
 export const setQuestionUsed = mutation({
-  args: { ...cellArgs, isUsed: v.boolean() },
+  args: { ...cellArgs, id: v.optional(v.string()), isUsed: v.boolean() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { _id, categories } = await requireGame(ctx, args)
-    await ctx.db.patch('games', _id, {
+    const game = await requireGame(ctx, args)
+    const { categories } = game
+    if (
+      args.id !== undefined &&
+      (game.play?.type !== 'question' ||
+        game.play.id !== args.id ||
+        game.play.row !== args.row ||
+        game.play.categoryId !== args.categoryId)
+    )
+      return null
+    await patchGame(ctx, game, {
+      ...(args.id !== undefined && { play: undefined }),
       categories: updateQuestion(categories, args, (question) => {
         if (!question) throw new Error('No question in this cell')
         return { ...question, isUsed: args.isUsed }

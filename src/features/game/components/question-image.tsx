@@ -13,6 +13,7 @@ import { discardQuestionImage, loadQuestionImage } from '../load-question-image'
 interface QuestionImageProps {
   code: string
   cell: Cell
+  display?: boolean
   enlarge?: boolean
   onLoad?: () => void
   revision: string | undefined
@@ -26,6 +27,7 @@ export function QuestionImage({
   revision,
   size,
   local,
+  display,
   enlarge,
   onLoad,
 }: QuestionImageProps) {
@@ -62,6 +64,7 @@ export function QuestionImage({
     }
   }, [code, categoryId, row, revision, local, attempt])
 
+  if (display && (stale || failed)) return <p>Could not load image.</p>
   if (stale)
     return (
       <p role="alert">
@@ -121,7 +124,7 @@ export function QuestionImage({
       )}
     </span>
   )
-  if (!enlarge) return frame
+  if (display || !enlarge) return frame
   return (
     <Dialog>
       <DialogTrigger

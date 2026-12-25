@@ -357,3 +357,37 @@ it('never serves another clue after a row shifts', async () => {
   await t.mutation(api.board.deleteRow, { ...game, row: 0 })
   expect(await t.mutation(api.board.getImage, { ...cell, revision })).toBeNull()
 })
+
+it('shares play state and ignores actions from a previous opening', async () => {
+  const { t, game, getGame, getCategoryId, getTeamId } = await startGame()
+  const cell = { categoryId: await getCategoryId(0), row: 1 }
+  await t.mutation(api.board.saveQuestion, { ...game, ...cell, ...norway })
+  const play = (id: string) =>
+    t.mutation(api.games.play, { ...game, action: { type: 'open', ...cell, id } })
+  await play('first')
+  await play('second')
+  await t.mutation(api.games.play, { ...game, action: { type: 'reveal', id: 'first' } })
+  await t.mutation(api.board.setQuestionUsed, { ...game, ...cell, id: 'first', isUsed: true })
+  const score = { ...game, teamId: await getTeamId(0), amount: 200 }
+  await t.mutation(api.teams.changeScore, { ...score, id: 'first' })
+  expect((await getGame()).play).toEqual({
+    ...cell,
+    id: 'second',
+    type: 'question',
+    revealed: false,
+  })
+  expect((await getGame()).categories[0]?.questions[1]?.isUsed).toBe(false)
+  await Promise.all([1, 2].map(() => t.mutation(api.teams.changeScore, { ...score, id: 'second' })))
+  expect((await getGame()).teams[0]?.score).toBe(400)
+  await t.mutation(api.games.play, { ...game, action: { type: 'reveal', id: 'second' } })
+  await t.mutation(api.board.saveQuestion, { ...game, ...cell, ...norway, answer: 'Updated' })
+  await t.mutation(api.board.deleteRow, { ...game, row: 0 })
+  expect((await getGame()).play).toMatchObject({ row: 0, revealed: true })
+  await t.mutation(api.board.clearQuestion, { ...game, ...cell, row: 0 })
+  expect((await getGame()).play).toBeUndefined()
+  await t.mutation(api.games.play, { ...game, action: { type: 'end' } })
+  expect((await getGame()).play).toEqual({ type: 'ranking' })
+  await t.mutation(api.games.reset, game)
+  expect((await getGame()).play).toBeUndefined()
+  expect((await getGame()).teams[0]?.score).toBe(0)
+})
