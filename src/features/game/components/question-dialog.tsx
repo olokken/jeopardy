@@ -22,30 +22,37 @@ import {
   type ImageSize,
 } from '../game'
 import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
-import { useSave } from '../use-save'
+import type { Save } from '../use-save'
 import { prepareImage } from '../question-image'
 import { QuestionImage } from './question-image'
 import { SaveError } from './save-error'
 
 interface QuestionDialogProps {
+  active: boolean
+  save: Save
   game: Game
   cell: Cell
   onClose: () => void
 }
 
-export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
-  const { save, isSaving, hasFailed } = useSave()
+export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDialogProps) {
+  const [status, setStatus] = useState<'editing' | 'saving' | 'clearing' | 'failed'>('editing')
+  const isClearing = status === 'clearing'
   const [error, setError] = useState<string>()
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
-
-  const [hasSong, setHasSong] = useState(Boolean(question?.song))
+  const [fields, setFields] = useState(() => ({
+    question: question?.question,
+    answer: question?.answer,
+    link: question?.song && getSpotifyTrackUrl(question.song.trackId),
+  }))
+  const [hasSong, setHasSong] = useState(Boolean(fields.link))
   const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
   const [image, setImage] = useState<Blob | null>()
   const [isPreparing, startPreparing] = useTransition()
   const { imageRevision: revision, imageSize } = question ?? {}
   const hasImage = willHaveImage(!!revision, image)
-  const busy = isSaving || isPreparing
+  const busy = isClearing || isPreparing
 
   function selectImage(file: File | undefined) {
     if (!file || busy) return
@@ -90,32 +97,55 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
     setError(undefined)
 
     const { question, answer, song } = result.data
+    setStatus('saving')
+    setFields({ question, answer, link: typeof link === 'string' ? link : '' })
     save(
       () => {
-        const fields = { code: game.code, ...cell, question, answer }
+        const input = { code: game.code, ...cell, question, answer }
         if (!image)
           return saveQuestion({
-            data: { ...fields, ...(song && { song }), ...(image === null ? { image } : {}) },
+            data: { ...input, ...(song && { song }), ...(image === null ? { image } : {}) },
           })
         const data = new FormData()
-        for (const [key, value] of Object.entries(fields)) data.set(key, String(value))
+        for (const [key, value] of Object.entries(input)) data.set(key, String(value))
         if (song) data.set('trackId', song.trackId)
         data.set('image', image, 'question')
         return uploadQuestion({ data })
       },
       {
         onSaved: onClose,
+        onFailed: () => setStatus('failed'),
+        update(draft) {
+          const target = findCategory(draft, cell.categoryId)
+          if (!target) return
+          const current = target.questions[cell.row]
+          target.questions[cell.row] = {
+            question,
+            answer,
+            ...(song && { song }),
+            isUsed: current?.isUsed ?? false,
+            ...(image === undefined &&
+              current?.imageRevision && { imageRevision: current.imageRevision }),
+            ...(image === undefined && current?.imageSize && { imageSize: current.imageSize }),
+          }
+        },
       },
     )
   }
 
   function handleClear() {
-    save(() => clearQuestion({ data: { code: game.code, ...cell } }), { onSaved: onClose })
+    setStatus('clearing')
+    save(() => clearQuestion({ data: { code: game.code, ...cell } }), {
+      onSaved: onClose,
+      onFailed: () => setStatus('failed'),
+    })
   }
 
   function handleOpenChange() {
-    if (!isSaving) onClose()
+    if (!isClearing) onClose()
   }
+
+  if (!active || status === 'saving') return null
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>
@@ -148,9 +178,9 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             <Textarea
               id="question"
               name="question"
-              disabled={isSaving}
+              disabled={isClearing}
               maxLength={TEXT_MAX_LENGTH}
-              defaultValue={question?.question}
+              defaultValue={fields.question}
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -206,10 +236,10 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             <Textarea
               id="answer"
               name="answer"
-              disabled={isSaving}
+              disabled={isClearing}
               required
               maxLength={TEXT_MAX_LENGTH}
-              defaultValue={question?.answer}
+              defaultValue={fields.answer}
             />
           </div>
           {hasSong && (
@@ -220,7 +250,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
                 name="link"
                 required
                 placeholder="https://open.spotify.com/track/…"
-                defaultValue={question?.song && getSpotifyTrackUrl(question.song.trackId)}
+                defaultValue={fields.link}
               />
               <p className="text-sm text-muted-foreground">
                 Anyone who scans the QR code can see the track in Spotify.
@@ -230,7 +260,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
           <Button
             type="button"
             variant="outline"
-            disabled={isSaving}
+            disabled={isClearing}
             onClick={() => {
               setHasSong(!hasSong)
               setError(undefined)
@@ -243,7 +273,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
               {error}
             </p>
           )}
-          {hasFailed && <SaveError />}
+          {status === 'failed' && <SaveError />}
           <DialogFooter>
             {question && (
               <Button

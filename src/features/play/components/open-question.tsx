@@ -3,12 +3,12 @@ import { getSpotifyTrackUrl } from '@/features/game/spotify'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { QuestionImage } from '@/features/game/components/question-image'
-import { SaveError } from '@/features/game/components/save-error'
-import { getPoints, type Cell, type Question } from '@/features/game/game'
+import { findQuestion, getPoints, type Cell, type Question } from '@/features/game/game'
 import { setQuestionUsed } from '@/features/game/game.functions'
-import { useSave } from '@/features/game/use-save'
+import type { Save } from '@/features/game/use-save'
 
 interface OpenQuestionProps {
+  save: Save
   code: string
   cell: Cell
   categoryName: string
@@ -16,8 +16,14 @@ interface OpenQuestionProps {
   onClose: () => void
 }
 
-export function OpenQuestion({ code, cell, categoryName, question, onClose }: OpenQuestionProps) {
-  const { save, isSaving, hasFailed } = useSave()
+export function OpenQuestion({
+  save,
+  code,
+  cell,
+  categoryName,
+  question,
+  onClose,
+}: OpenQuestionProps) {
   const [isAnswerShown, setIsAnswerShown] = useState(false)
 
   const answer = useRef<HTMLParagraphElement>(null)
@@ -32,8 +38,12 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
 
   function handleUsedChange() {
     save(() => setQuestionUsed({ data: { code, ...cell, isUsed: !question.isUsed } }), {
-      onSaved: onClose,
+      update(draft) {
+        const target = findQuestion(draft, cell)
+        if (target) target.isUsed = !question.isUsed
+      },
     })
+    onClose()
   }
 
   return (
@@ -72,9 +82,8 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
           )}
         </div>
       </div>
-      {hasFailed && <SaveError />}
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="lg" variant="outline" disabled={isSaving} onClick={onClose}>
+        <Button size="lg" variant="outline" onClick={onClose}>
           Back to board
         </Button>
         {!isAnswerShown && (
@@ -85,7 +94,6 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
         <Button
           size="lg"
           variant={isAnswerShown ? 'default' : 'outline'}
-          disabled={isSaving}
           onClick={handleUsedChange}
         >
           {question.isUsed ? 'Mark as unused' : 'Done'}

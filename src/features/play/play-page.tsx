@@ -10,6 +10,8 @@ import {
   getPoints,
   type Cell,
 } from '@/features/game/game'
+import { useSave } from '@/features/game/use-save'
+import { SaveError } from '@/features/game/components/save-error'
 import { loadGame } from '@/features/game/load-game'
 import { FullScreenButton } from './components/full-screen-button'
 import { OpenQuestion } from './components/open-question'
@@ -25,7 +27,7 @@ export const Route = createFileRoute('/games/$code/play')({
 })
 
 function PlayPage() {
-  const game = Route.useLoaderData()
+  const { game, save, hasFailed } = useSave(Route.useLoaderData())
   const [openCell, setOpenCell] = useState<Cell | null>(null)
   const [hasEnded, setHasEnded] = useState(false)
   const openQuestion = openCell && findQuestion(game, openCell)
@@ -51,6 +53,7 @@ function PlayPage() {
   if (hasEnded) {
     return (
       <main className="flex min-h-svh flex-col p-6">
+        {hasFailed && <SaveError />}
         <Ranking game={game} onClose={() => setHasEnded(false)} />
       </main>
     )
@@ -58,8 +61,10 @@ function PlayPage() {
 
   return (
     <main className="flex h-svh flex-col gap-3 p-4">
+      {hasFailed && <SaveError />}
       {openCell && openQuestion ? (
         <OpenQuestion
+          save={save}
           code={game.code}
           cell={openCell}
           categoryName={findCategory(game, openCell.categoryId)?.name ?? ''}
@@ -70,6 +75,7 @@ function PlayPage() {
         <PlayBoard game={game} onOpen={setOpenCell} />
       )}
       <Scoreboard
+        save={save}
         game={game}
         openPoints={openCell && openQuestion ? getPoints(openCell.row) : null}
       />

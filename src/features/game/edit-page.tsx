@@ -21,9 +21,9 @@ export const Route = createFileRoute('/games/$code')({
 })
 
 function EditPage() {
-  const game = Route.useLoaderData()
-  const { save, isSaving, hasFailed } = useSave()
-  const [openCell, setOpenCell] = useState<Cell>()
+  const loaded = Route.useLoaderData()
+  const { game, save, isSaving, hasFailed, isDeleting } = useSave(loaded)
+  const [dialogs, setDialogs] = useState<Cell[]>([])
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
   const cellCount = categories.length * rowCount
@@ -43,11 +43,14 @@ function EditPage() {
         </div>
         <div className="flex items-center gap-3">
           <p className="text-sm text-muted-foreground">
-            {`${cellCount - questionCount} of ${cellCount} questions left to write`}
+            {isSaving
+              ? 'Saving…'
+              : `${cellCount - questionCount} of ${cellCount} questions left to write`}
           </p>
           <ConfirmButton
             variant="outline"
             size="lg"
+            disabled={isSaving}
             title="Reset this game?"
             description="All scores go back to zero and every question can be played again. Questions and team names stay."
             action="Reset game"
@@ -55,7 +58,7 @@ function EditPage() {
           >
             Reset game
           </ConfirmButton>
-          {questionCount > 0 ? (
+          {questionCount > 0 && !isSaving ? (
             <Button asChild size="lg">
               <Link to="/games/$code/play" params={{ code }}>
                 Play
@@ -69,11 +72,27 @@ function EditPage() {
         </div>
       </header>
       {hasFailed && <SaveError />}
-      <EditBoard game={game} save={save} isSaving={isSaving} onOpenCell={setOpenCell} />
-      <TeamEditor game={game} save={save} />
-      {openCell && (
-        <QuestionDialog game={game} cell={openCell} onClose={() => setOpenCell(undefined)} />
-      )}
+      <div inert={isDeleting} className="flex flex-col gap-8">
+        <EditBoard
+          game={game}
+          save={save}
+          isSaving={isSaving}
+          savedRows={loaded.rowCount}
+          dialogs={dialogs}
+          onOpenCell={(cell) => setDialogs((current) => [...current, cell])}
+        />
+        <TeamEditor game={game} save={save} isSaving={isSaving} />
+      </div>
+      {dialogs.map((cell) => (
+        <QuestionDialog
+          key={cell.categoryId + ':' + cell.row}
+          game={game}
+          cell={cell}
+          save={save}
+          active={dialogs.at(-1) === cell}
+          onClose={() => setDialogs((current) => current.filter((other) => other !== cell))}
+        />
+      ))}
     </main>
   )
 }

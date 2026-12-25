@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Game } from '../game'
 import {
+  addTeam,
+  addCategory,
+  addRow,
   deleteCategory,
   deleteRow,
   getGame,
@@ -179,19 +182,18 @@ it('deletes only one row when delete is clicked twice', async () => {
   )
 })
 
-it('keeps the dialog open until its question is saved', async () => {
+it('shows the edited question before saving and reconciles with the server', async () => {
   const user = userEvent.setup()
   const saving = createDeferred<null>()
   vi.mocked(saveQuestion).mockReturnValue(saving.promise)
   await renderPath('/games/ABC234')
   await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.type(screen.getByLabelText('Answer'), '!')
   await user.click(screen.getByRole('button', { name: 'Save' }))
-
-  await user.keyboard('{Escape}')
-  expect(screen.getByRole('dialog')).toBeTruthy()
-
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('Oslo!')).toBeTruthy()
   saving.resolve(null)
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await screen.findByText('Oslo')).toBeTruthy()
 })
 
 it('shows the saved name again when renaming fails', async () => {
@@ -405,4 +407,49 @@ it('warms the saved editor image on focus and reuses it when reopened', async ()
   await user.click(button)
   expect(await screen.findByAltText('Question image')).toBeTruthy()
   expect(getQuestionImage).toHaveBeenCalledTimes(1)
+})
+
+it('shows additions immediately and removes them if rejected', async () => {
+  const saving = createDeferred<null>()
+  const reject = async () => {
+    await saving.promise
+    throw new Error('offline')
+  }
+  vi.mocked(addTeam).mockImplementation(reject)
+  vi.mocked(addCategory).mockImplementation(reject)
+  vi.mocked(addRow).mockImplementation(reject)
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Add team' }))
+  await user.click(screen.getByRole('button', { name: 'Add category' }))
+  await user.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.getByDisplayValue('Team 3')).toBeTruthy()
+  expect(screen.getByDisplayValue('Category 3')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Category 3 for 300, empty' })).toBeTruthy()
+  saving.resolve(null)
+  await waitFor(() => expect(screen.queryByText('300')).toBeNull())
+  expect(screen.queryByDisplayValue('Team 3')).toBeNull()
+  expect(screen.queryByDisplayValue('Category 3')).toBeNull()
+  expect(screen.getByRole('alert')).toBeTruthy()
+})
+
+it('restores a failed draft without interrupting the next question', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(saveQuestion).mockImplementationOnce(async () => {
+    await saving.promise
+    throw new Error('offline')
+  })
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.type(screen.getByLabelText('Answer'), '!')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.type(screen.getByLabelText('Question'), 'Next question')
+  saving.resolve(null)
+  expect(await screen.findByText('Oslo')).toBeTruthy()
+  expect(screen.getByDisplayValue('Next question')).toBeTruthy()
+  await user.keyboard('{Escape}')
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByDisplayValue('Oslo!')).toBeTruthy()
 })

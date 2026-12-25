@@ -2,7 +2,7 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { Fragment } from 'react'
 import { CATEGORY_LIMITS, NAME_MAX_LENGTH, ROW_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
-import { getPoints, getRows, type Category, type Cell, type Game } from '../game'
+import { findCategory, getPoints, getRows, type Category, type Cell, type Game } from '../game'
 import { addCategory, addRow, deleteCategory, deleteRow, renameCategory } from '../game.functions'
 import type { Save } from '../use-save'
 import { QuestionButton } from './question-button'
@@ -12,11 +12,20 @@ import { EditableValue } from './editable-value'
 interface EditBoardProps {
   game: Game
   save: Save
+  savedRows: number
+  dialogs: Cell[]
   isSaving: boolean
   onOpenCell: (cell: Cell) => void
 }
 
-export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) {
+export function EditBoard({
+  game,
+  save,
+  isSaving,
+  savedRows,
+  dialogs,
+  onOpenCell,
+}: EditBoardProps) {
   const { code, categories, rowCount } = game
 
   return (
@@ -30,13 +39,17 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
           {categories.map(({ id, name, questions }) => (
             <div key={id} className="flex gap-1">
               <EditableValue
+                disabled={id.startsWith('pending-')}
                 label={`Name of category ${name}`}
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
                 isValid={(value) => nameSchema.safeParse(value).success}
-                onSave={(value, onSettled) =>
+                onSave={(value) =>
                   save(() => renameCategory({ data: { code, categoryId: id, name: value } }), {
-                    onSettled,
+                    update(draft) {
+                      const category = findCategory(draft, id)
+                      if (category) category.name = value
+                    },
                   })
                 }
                 className="font-medium"
@@ -45,7 +58,7 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
                 variant="ghost"
                 size="icon"
                 aria-label={`Delete category ${name}`}
-                disabled={categories.length <= CATEGORY_LIMITS.min}
+                disabled={isSaving || categories.length <= CATEGORY_LIMITS.min}
                 title={`Delete ${name}?`}
                 description="This also deletes the questions in the category."
                 action="Delete category"
@@ -78,6 +91,11 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
                 <EditCell
                   code={code}
                   key={category.id}
+                  disabled={
+                    category.id.startsWith('pending-') ||
+                    row >= savedRows ||
+                    dialogs.some((cell) => cell.categoryId === category.id && cell.row === row)
+                  }
                   category={category}
                   row={row}
                   onOpen={() => onOpenCell({ categoryId: category.id, row })}
@@ -91,14 +109,31 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
         <Button
           variant="outline"
           disabled={rowCount >= ROW_LIMITS.max}
-          onClick={() => save(() => addRow({ data: { code } }))}
+          onClick={() =>
+            save(() => addRow({ data: { code } }), {
+              update(draft) {
+                draft.rowCount++
+                for (const category of draft.categories) category.questions.push(null)
+              },
+            })
+          }
         >
           <PlusIcon /> Add row
         </Button>
         <Button
           variant="outline"
           disabled={categories.length >= CATEGORY_LIMITS.max}
-          onClick={() => save(() => addCategory({ data: { code } }))}
+          onClick={() => {
+            save(() => addCategory({ data: { code } }), {
+              update({ categories, rowCount }) {
+                categories.push({
+                  id: `pending-${categories.length}`,
+                  name: `Category ${categories.length + 1}`,
+                  questions: Array.from({ length: rowCount }, () => null),
+                })
+              },
+            })
+          }}
         >
           <PlusIcon /> Add category
         </Button>
@@ -109,12 +144,13 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
 
 interface EditCellProps {
   code: string
+  disabled: boolean
   category: Category
   row: number
   onOpen: () => void
 }
 
-function EditCell({ code, category, row, onOpen }: EditCellProps) {
+function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
   const question = category.questions[row]
   const label = `${category.name} for ${getPoints(row)}`
 
@@ -123,6 +159,7 @@ function EditCell({ code, category, row, onOpen }: EditCellProps) {
       <Button
         variant="outline"
         aria-label={`${label}, empty`}
+        disabled={disabled}
         onClick={onOpen}
         className="h-auto min-h-20 border-dashed text-muted-foreground"
       >
@@ -138,6 +175,7 @@ function EditCell({ code, category, row, onOpen }: EditCellProps) {
       revision={question.imageRevision}
       variant="outline"
       aria-label={question.imageRevision ? `${label}, image` : label}
+      disabled={disabled}
       onClick={onOpen}
       className="h-auto min-h-20 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >

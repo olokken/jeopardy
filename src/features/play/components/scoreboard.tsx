@@ -3,26 +3,36 @@ import { scoreSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EditableValue } from '@/features/game/components/editable-value'
-import { SaveError } from '@/features/game/components/save-error'
 import type { Game } from '@/features/game/game'
 import { changeScore, setScore } from '@/features/game/game.functions'
-import { useSave } from '@/features/game/use-save'
+import type { Save } from '@/features/game/use-save'
 
 function isScore(value: string) {
   return value !== '' && scoreSchema.safeParse(Number(value)).success
 }
 
-export function Scoreboard({ game, openPoints }: { game: Game; openPoints: number | null }) {
-  const { save, hasFailed } = useSave()
+export function Scoreboard({
+  save,
+  game,
+  openPoints,
+}: {
+  save: Save
+  game: Game
+  openPoints: number | null
+}) {
   const { code, teams } = game
 
   function handleChange(teamId: string, amount: number) {
-    save(() => changeScore({ data: { code, teamId, amount } }))
+    save(() => changeScore({ data: { code, teamId, amount } }), {
+      update(draft) {
+        const team = draft.teams.find((team) => team.id === teamId)
+        if (team) team.score += amount
+      },
+    })
   }
 
   return (
     <section className="flex flex-col gap-2">
-      {hasFailed && <SaveError />}
       <ul className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
         {teams.map(({ id, name, score }) => (
           <li key={id}>
@@ -44,9 +54,12 @@ export function Scoreboard({ game, openPoints }: { game: Game; openPoints: numbe
                     label={`Score for ${name}`}
                     value={String(score)}
                     isValid={isScore}
-                    onSave={(value, onSettled) =>
+                    onSave={(value) =>
                       save(() => setScore({ data: { code, teamId: id, score: Number(value) } }), {
-                        onSettled,
+                        update(draft) {
+                          const team = draft.teams.find((team) => team.id === id)
+                          if (team) team.score = Number(value)
+                        },
                       })
                     }
                     className="border-transparent text-center text-2xl font-semibold tabular-nums md:text-2xl"
