@@ -1,30 +1,37 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { getSpotifyTrackUrl } from '@/features/game/spotify'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { QuestionImage } from '@/features/game/components/question-image'
-import { findQuestion, getPoints, type Cell, type Question } from '@/features/game/game'
-import { setQuestionUsed } from '@/features/game/game.functions'
+import { findQuestion, getPoints, type Game, type Question } from '@/features/game/game'
+import { playGame, setQuestionUsed } from '@/features/game/game.functions'
 import type { Save } from '@/features/game/use-save'
 
 interface OpenQuestionProps {
-  save: Save
+  save: Save | undefined
   code: string
-  cell: Cell
+  play: Extract<Game['play'], { type: 'question' }>
   categoryName: string
   question: Question
-  onClose: () => void
 }
 
-export function OpenQuestion({
-  save,
-  code,
-  cell,
-  categoryName,
-  question,
-  onClose,
-}: OpenQuestionProps) {
-  const [isAnswerShown, setIsAnswerShown] = useState(false)
+export function OpenQuestion({ save, code, play, categoryName, question }: OpenQuestionProps) {
+  const { categoryId, row, id, revealed: isAnswerShown } = play
+  const cell = { categoryId, row }
+  function close() {
+    save?.(() => playGame({ data: { code, action: { type: 'close', id } } }), {
+      update(draft) {
+        delete draft.play
+      },
+    })
+  }
+  function reveal() {
+    save?.(() => playGame({ data: { code, action: { type: 'reveal', id } } }), {
+      update(draft) {
+        draft.play = { ...play, revealed: true }
+      },
+    })
+  }
 
   const answer = useRef<HTMLParagraphElement>(null)
 
@@ -37,13 +44,13 @@ export function OpenQuestion({
   }, [isAnswerShown])
 
   function handleUsedChange() {
-    save(() => setQuestionUsed({ data: { code, ...cell, isUsed: !question.isUsed } }), {
+    save?.(() => setQuestionUsed({ data: { code, id, ...cell, isUsed: !question.isUsed } }), {
       update(draft) {
+        delete draft.play
         const target = findQuestion(draft, cell)
         if (target) target.isUsed = !question.isUsed
       },
     })
-    onClose()
   }
 
   return (
@@ -61,6 +68,7 @@ export function OpenQuestion({
               size={question.imageSize}
               code={code}
               cell={cell}
+              display={!save}
               enlarge
               onLoad={scrollAnswerIntoView}
             />
@@ -82,23 +90,25 @@ export function OpenQuestion({
           )}
         </div>
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button size="lg" variant="outline" onClick={onClose}>
-          Back to board
-        </Button>
-        {!isAnswerShown && (
-          <Button size="lg" onClick={() => setIsAnswerShown(true)}>
-            Show answer
+      {save && (
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button size="lg" variant="outline" onClick={close}>
+            Back to board
           </Button>
-        )}
-        <Button
-          size="lg"
-          variant={isAnswerShown ? 'default' : 'outline'}
-          onClick={handleUsedChange}
-        >
-          {question.isUsed ? 'Mark as unused' : 'Done'}
-        </Button>
-      </div>
+          {!isAnswerShown && (
+            <Button size="lg" onClick={reveal}>
+              Show answer
+            </Button>
+          )}
+          <Button
+            size="lg"
+            variant={isAnswerShown ? 'default' : 'outline'}
+            onClick={handleUsedChange}
+          >
+            {question.isUsed ? 'Mark as unused' : 'Done'}
+          </Button>
+        </div>
+      )}
     </section>
   )
 }

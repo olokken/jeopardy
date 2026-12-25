@@ -1,5 +1,6 @@
+import type { Doc } from './_generated/dataModel'
 import { v } from 'convex/values'
-import { env, mutation, type QueryCtx } from './_generated/server'
+import { env, mutation, type MutationCtx, type QueryCtx } from './_generated/server'
 
 export const serverArgs = { serverKey: v.string() }
 export const gameArgs = { ...serverArgs, code: v.string() }
@@ -45,3 +46,11 @@ export const allowLogin = mutation({
     return true
   },
 })
+
+export async function patchGame(
+  ctx: MutationCtx,
+  game: Doc<'games'>,
+  fields: Partial<Pick<Doc<'games'>, 'categories' | 'teams'>> & { play?: Doc<'games'>['play'] },
+) {
+  await ctx.db.patch('games', game._id, { ...fields, version: (game.version ?? 0) + 1 })
+}

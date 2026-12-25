@@ -23,6 +23,19 @@ const question = v.object({
 })
 
 export const gameFields = {
+  version: v.optional(v.number()),
+  play: v.optional(
+    v.union(
+      v.object({ type: v.literal('ranking') }),
+      v.object({
+        type: v.literal('question'),
+        id: v.string(),
+        categoryId: v.string(),
+        row: v.number(),
+        revealed: v.boolean(),
+      }),
+    ),
+  ),
   code: v.string(),
   categories: v.array(
     v.object({

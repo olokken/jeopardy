@@ -3,7 +3,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { Game } from '@/features/game/game'
 import { rankTeams } from '../rank-teams'
 
-export function Ranking({ game, onClose }: { game: Game; onClose: () => void }) {
+export function Ranking({ game, onClose }: { game: Game; onClose: (() => void) | undefined }) {
   return (
     <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-6">
       <h1 className="text-center text-4xl font-semibold">Final scores</h1>
@@ -20,9 +20,11 @@ export function Ranking({ game, onClose }: { game: Game; onClose: () => void }) 
           </li>
         ))}
       </ol>
-      <Button size="lg" onClick={onClose} className="self-center">
-        Back to board
-      </Button>
+      {onClose && (
+        <Button size="lg" onClick={onClose} className="self-center">
+          Back to board
+        </Button>
+      )}
     </section>
   )
 }

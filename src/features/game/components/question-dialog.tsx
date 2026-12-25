@@ -20,6 +20,7 @@ import {
   type Cell,
   type Game,
   type ImageSize,
+  type Question,
 } from '../game'
 import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
 import type { Save } from '../use-save'
@@ -28,6 +29,7 @@ import { QuestionImage } from './question-image'
 import { SaveError } from './save-error'
 
 interface QuestionDialogProps {
+  disconnected: boolean
   active: boolean
   save: Save
   game: Game
@@ -35,24 +37,47 @@ interface QuestionDialogProps {
   onClose: () => void
 }
 
-export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDialogProps) {
+function useQuestionFields(question: Question | null) {
+  const [fields, setFields] = useState<{ question?: string; answer?: string; link?: string }>({})
+  const [songEnabled, setHasSong] = useState<boolean>()
+  const hasSong = songEnabled ?? Boolean(question?.song)
+  const linkValue = question?.song ? getSpotifyTrackUrl(question.song.trackId) : ''
+  return {
+    hasSong,
+    setHasSong,
+    setFields,
+    field: (name: 'question' | 'answer' | 'link') => {
+      return {
+        value: fields[name] ?? (name === 'link' ? linkValue : (question?.[name] ?? '')),
+        onChange: ({ currentTarget }: { currentTarget: { value: string } }) =>
+          setFields({ ...fields, [name]: currentTarget.value }),
+      }
+    },
+  }
+}
+
+export function QuestionDialog({
+  disconnected,
+  active,
+  save,
+  game,
+  cell,
+  onClose,
+}: QuestionDialogProps) {
   const [status, setStatus] = useState<'editing' | 'saving' | 'clearing' | 'failed'>('editing')
   const isClearing = status === 'clearing'
   const [error, setError] = useState<string>()
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
-  const [fields, setFields] = useState(() => ({
-    question: question?.question,
-    answer: question?.answer,
-    link: question?.song && getSpotifyTrackUrl(question.song.trackId),
-  }))
-  const [hasSong, setHasSong] = useState(Boolean(fields.link))
+  const { hasSong, setHasSong, setFields, field } = useQuestionFields(question)
   const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
   const [image, setImage] = useState<Blob | null>()
   const [isPreparing, startPreparing] = useTransition()
   const { imageRevision: revision, imageSize } = question ?? {}
   const hasImage = willHaveImage(!!revision, image)
-  const busy = isClearing || isPreparing
+  const busy = [disconnected, isClearing, isPreparing, !category, cell.row >= game.rowCount].some(
+    Boolean,
+  )
 
   function selectImage(file: File | undefined) {
     if (!file || busy) return
@@ -135,6 +160,7 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
   }
 
   function handleClear() {
+    if (busy) return
     setStatus('clearing')
     save(() => clearQuestion({ data: { code: game.code, ...cell } }), {
       onSaved: onClose,
@@ -165,8 +191,9 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
           }
         }}
       >
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form inert={disconnected} onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
+            {disconnected && <p role="status">Reconnecting…</p>}
             <DialogTitle>
               {category?.name} for {getPoints(cell.row)}
             </DialogTitle>
@@ -181,7 +208,7 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
               name="question"
               disabled={isClearing}
               maxLength={TEXT_MAX_LENGTH}
-              defaultValue={fields.question}
+              {...field('question')}
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -240,7 +267,7 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
               disabled={isClearing}
               required
               maxLength={TEXT_MAX_LENGTH}
-              defaultValue={fields.answer}
+              {...field('answer')}
             />
           </div>
           {hasSong && (
@@ -251,7 +278,7 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
                 name="link"
                 required
                 placeholder="https://open.spotify.com/track/…"
-                defaultValue={fields.link}
+                {...field('link')}
               />
               <p className="text-sm text-muted-foreground">
                 Anyone who scans the QR code can see the track in Spotify.

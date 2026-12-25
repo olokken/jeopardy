@@ -1,3 +1,6 @@
+import { useLiveGame } from './use-live-game'
+import { DisplayLink } from './components/display-link'
+import { Reconnecting } from './components/reconnecting'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -21,8 +24,8 @@ export const Route = createFileRoute('/games/$code')({
 })
 
 function EditPage() {
-  const loaded = Route.useLoaderData()
-  const { game, save, isSaving, hasFailed, isEditingBlocked } = useSave(loaded)
+  const { game: loaded, disconnected } = useLiveGame(Route.useLoaderData())
+  const { game, save, isSaving, hasFailed, isEditingBlocked } = useSave(loaded, disconnected)
   const [dialogs, setDialogs] = useState<Cell[]>([])
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
@@ -30,6 +33,7 @@ function EditPage() {
 
   return (
     <main className="mx-auto flex min-h-svh max-w-7xl flex-col gap-8 p-6">
+      {disconnected && <Reconnecting />}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <Link to="/" className="text-sm text-muted-foreground hover:underline">
@@ -41,16 +45,17 @@ function EditPage() {
             Anyone with this code can see the answers and change the game.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
             {isSaving
               ? 'Saving…'
               : `${cellCount - questionCount} of ${cellCount} questions left to write`}
           </p>
+          <DisplayLink code={code} />
           <ConfirmButton
             variant="outline"
             size="lg"
-            disabled={isSaving}
+            disabled={isSaving || disconnected}
             title="Reset this game?"
             description="All scores go back to zero and every question can be played again. Questions and team names stay."
             action="Reset game"
@@ -72,7 +77,7 @@ function EditPage() {
         </div>
       </header>
       {hasFailed && <SaveError />}
-      <div inert={isEditingBlocked} className="flex flex-col gap-8">
+      <div inert={isEditingBlocked || disconnected} className="flex flex-col gap-8">
         <EditBoard
           game={game}
           save={save}
@@ -85,6 +90,7 @@ function EditPage() {
       </div>
       {dialogs.map((cell) => (
         <QuestionDialog
+          disconnected={disconnected}
           key={cell.categoryId + ':' + cell.row}
           game={game}
           cell={cell}

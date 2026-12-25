@@ -1,6 +1,6 @@
 import { v } from 'convex/values'
 import { mutation, query } from './_generated/server'
-import { checkServerKey, findGame, gameArgs, requireGame, serverArgs } from './access'
+import { checkServerKey, findGame, gameArgs, patchGame, requireGame, serverArgs } from './access'
 import { ADMIN_PAGE_SIZE } from './rules'
 import { deleteImages, getRowCount } from './board'
 import { gameFields } from './schema'
@@ -52,7 +52,14 @@ export const get = query({
     if (!game) return null
 
     const { categories, teams } = game
-    return { code, categories, teams, rowCount: getRowCount(categories) }
+    return {
+      code,
+      categories,
+      teams,
+      ...(game.play && { play: game.play }),
+      version: game.version ?? 0,
+      rowCount: getRowCount(categories),
+    }
   },
 })
 
@@ -61,7 +68,8 @@ export const reset = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const game = await requireGame(ctx, args)
-    await ctx.db.patch('games', game._id, {
+    await patchGame(ctx, game, {
+      play: undefined,
       categories: game.categories.map((category) => ({
         ...category,
         questions: category.questions.map((question) => question && { ...question, isUsed: false }),
@@ -127,6 +135,55 @@ export const remove = mutation({
         game.categories.flatMap((category) => category.questions),
       )
       await ctx.db.delete('games', game._id)
+    }
+    return null
+  },
+})
+
+export const play = mutation({
+  args: {
+    ...gameArgs,
+    action: v.union(
+      v.object({
+        type: v.literal('open'),
+        categoryId: v.string(),
+        row: v.number(),
+        id: v.string(),
+      }),
+      v.object({ type: v.literal('reveal'), id: v.string() }),
+      v.object({ type: v.literal('close'), id: v.string() }),
+      v.object({ type: v.literal('end') }),
+      v.object({ type: v.literal('resume') }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const game = await requireGame(ctx, args)
+    const { action } = args
+    const { play } = game
+    switch (action.type) {
+      case 'open': {
+        const { categoryId, row, id } = action
+        if (!game.categories.find((category) => category.id === categoryId)?.questions[row])
+          return null
+        await patchGame(ctx, game, {
+          play: { type: 'question', categoryId, row, id, revealed: false },
+        })
+        break
+      }
+      case 'end':
+        await patchGame(ctx, game, { play: { type: 'ranking' } })
+        break
+      case 'resume':
+        if (play?.type === 'ranking') await patchGame(ctx, game, { play: undefined })
+        break
+      case 'reveal':
+      case 'close':
+        if (play?.type === 'question' && play.id === action.id)
+          await patchGame(ctx, game, {
+            play: action.type === 'close' ? undefined : { ...play, revealed: true },
+          })
+        break
     }
     return null
   },
