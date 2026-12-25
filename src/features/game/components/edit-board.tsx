@@ -168,19 +168,20 @@ function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
     )
   }
 
-  const hasImage = Boolean(question.imageRevision || question.imageSize)
+  const media =
+    question.imageRevision || question.imageSize ? 'Image' : question.song ? 'Song' : null
   return (
     <QuestionButton
       code={code}
       cell={{ categoryId: category.id, row }}
       revision={question.imageRevision}
       variant="outline"
-      aria-label={hasImage ? `${label}, image` : label}
+      aria-label={media ? `${label}, ${media.toLowerCase()}` : label}
       disabled={disabled}
       onClick={onOpen}
       className="h-auto min-h-20 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >
-      {hasImage && <span className="text-xs text-muted-foreground">Image</span>}
+      {media && <span className="text-xs text-muted-foreground">{media}</span>}
       <span className="line-clamp-4">{question.question}</span>
       <span className="line-clamp-3 font-normal text-muted-foreground">{question.answer}</span>
     </QuestionButton>

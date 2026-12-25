@@ -27,6 +27,6 @@ export function willHaveImage(hasSavedImage: boolean, change: object | null | un
 export const questionSchema = questionFieldsSchema
   .extend({ hasImage: z.boolean() })
   .refine(
-    ({ question, hasImage }) => question.length > 0 || hasImage,
-    'Enter a question or add an image.',
+    ({ question, hasImage, song }) => question.length > 0 || hasImage || !!song,
+    'Enter a question, add an image, or add a song.',
   )

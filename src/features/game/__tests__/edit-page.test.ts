@@ -294,7 +294,9 @@ it('indicates an image without fetching it and prevents removing the only clue',
   await user.click(screen.getByRole('button', { name: 'Music for 100, image' }))
   await user.click(screen.getByRole('button', { name: 'Remove image' }))
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  expect(screen.getByRole('alert').textContent).toContain('Enter a question or add an image')
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Enter a question, add an image, or add a song.',
+  )
   expect(saveQuestion).not.toHaveBeenCalled()
 })
 
@@ -330,6 +332,52 @@ async function submitSong(link: string) {
   expect(screen.queryByLabelText(/mm:ss/)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save' }))
 }
+
+it('saves a Spotify track as the only clue', async () => {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 100, empty' }))
+  await user.type(screen.getByLabelText('Answer'), 'Grieg')
+  await user.click(screen.getByRole('button', { name: 'Add song' }))
+  await user.type(
+    screen.getByLabelText('Spotify track link'),
+    'https://open.spotify.com/track/0123456789abcdefghijkl',
+  )
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(saveQuestion).toHaveBeenCalledWith({
+    data: {
+      code: 'ABC234',
+      categoryId: 'music',
+      row: 0,
+      question: '',
+      answer: 'Grieg',
+      song: { trackId: '0123456789abcdefghijkl' },
+    },
+  })
+})
+
+it('prevents removing a song when it is the only clue', async () => {
+  const user = userEvent.setup()
+  const song = { trackId: '0123456789abcdefghijkl' }
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [{ question: '', answer: 'Grieg', song, isUsed: false }],
+      },
+    ],
+  })
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 100, song' }))
+  await user.click(screen.getByRole('button', { name: 'Remove song' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Enter a question, add an image, or add a song.',
+  )
+  expect(saveQuestion).not.toHaveBeenCalled()
+})
 
 it('attaches a Spotify track without sharing tracking parameters', async () => {
   await submitSong('https://open.spotify.com/track/0123456789abcdefghijkl?si=test')
