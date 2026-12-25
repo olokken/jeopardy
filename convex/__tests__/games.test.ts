@@ -391,3 +391,22 @@ it('shares play state and ignores actions from a previous opening', async () => 
   expect((await getGame()).play).toBeUndefined()
   expect((await getGame()).teams[0]?.score).toBe(0)
 })
+
+it('keeps clue and answer images independent and requires an answer after removal', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const fields = { ...cell, question: '', answer: '' }
+  await t.mutation(api.board.saveQuestion, { ...fields, image, answerImage: image })
+  const saved = (await getGame()).categories[0]?.questions[0]
+  if (!saved?.answerImageRevision || !saved.imageRevision) throw new Error('Missing images')
+  const request = { ...cell, revision: saved.answerImageRevision }
+  await expect(
+    t.mutation(api.board.saveQuestion, { ...fields, answerImage: null }),
+  ).rejects.toThrow()
+  expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
+  await t.mutation(api.board.saveQuestion, { ...fields, answer: 'Oslo', answerImage: null })
+  expect(await t.mutation(api.board.getImage, request)).toBeNull()
+  expect(await t.mutation(api.board.getImage, { ...cell, revision: saved.imageRevision })).toEqual(
+    imageBytes,
+  )
+})

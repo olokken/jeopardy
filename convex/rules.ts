@@ -17,7 +17,7 @@ const songSchema = z.object({
 export const questionFieldsSchema = z.object({
   song: songSchema.exactOptional(),
   question: z.string().trim().max(TEXT_MAX_LENGTH),
-  answer: z.string().trim().min(1, 'Enter an answer.').max(TEXT_MAX_LENGTH),
+  answer: z.string().trim().max(TEXT_MAX_LENGTH),
 })
 
 export function willHaveImage(hasSavedImage: boolean, change: object | null | undefined) {
@@ -25,7 +25,11 @@ export function willHaveImage(hasSavedImage: boolean, change: object | null | un
 }
 
 export const questionSchema = questionFieldsSchema
-  .extend({ hasImage: z.boolean() })
+  .extend({ hasImage: z.boolean(), hasAnswerImage: z.boolean() })
+  .refine(
+    ({ answer, hasAnswerImage }) => answer.length > 0 || hasAnswerImage,
+    'Enter an answer or add an answer image.',
+  )
   .refine(
     ({ question, hasImage, song }) => question.length > 0 || hasImage || !!song,
     'Enter a question, add an image, or add a song.',

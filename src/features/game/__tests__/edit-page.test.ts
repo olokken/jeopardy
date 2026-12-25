@@ -515,3 +515,19 @@ it('restores a failed draft without interrupting the next question', async () =>
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByDisplayValue('Oslo!')).toBeTruthy()
 })
+
+it('pastes an image into the answer and saves it without answer text', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.type(screen.getByLabelText('Question'), 'Which composer?')
+  const file = new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' })
+  fireEvent.paste(screen.getByLabelText('Answer'), { clipboardData: { files: [file] } })
+  expect(await screen.findByAltText('Answer image')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  const data = vi.mocked(uploadQuestion).mock.calls[0]?.[0].data
+  expect(data?.get('answer')).toBe('')
+  expect(data?.get('answerImage')).toMatchObject({ type: 'image/avif' })
+  expect(data?.has('image')).toBe(false)
+})
