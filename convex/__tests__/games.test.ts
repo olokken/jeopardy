@@ -242,8 +242,8 @@ it('lists newest games first and deletes only confirmed games with the server ke
 it('blocks login after five failed attempts across requests', async () => {
   const { t } = await startGame()
   for (let i = 0; i < 5; i++)
-    expect(await t.mutation(api.games.allowLogin, { serverKey, failed: true })).toBe(true)
-  expect(await t.mutation(api.games.allowLogin, { serverKey, failed: false })).toBe(false)
+    expect(await t.mutation(api.access.allowLogin, { serverKey, failed: true })).toBe(true)
+  expect(await t.mutation(api.access.allowLogin, { serverKey, failed: false })).toBe(false)
 })
 
 const imageBytes = {
@@ -277,7 +277,7 @@ it('saves an image alone and only reads it through its game and cell', async () 
   expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
 })
 
-it.each(['replace', 'remove', 'clear', 'row', 'category'])(
+it.each(['replace', 'remove', 'clear', 'row', 'category', 'game'])(
   'deletes the old file on %s',
   async (operation) => {
     const { t, game, getCategoryId, getGame } = await startGame()
@@ -285,6 +285,16 @@ it.each(['replace', 'remove', 'clear', 'row', 'category'])(
     await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
     const id = (await getGame()).categories[0]?.questions[0]?.imageId
     if (!id) throw new Error('Missing image')
+    if (operation === 'game') {
+      const { page } = await t.query(api.games.directory, { serverKey, cursor: null })
+      const targets = page.map(({ code, createdAt }) => ({ code, createdAt }))
+      await t.mutation(api.games.remove, {
+        serverKey,
+        targets: targets.map((target) => ({ ...target, createdAt: 0 })),
+      })
+      expect((await getGame()).code).toEqual(game.code)
+      await t.mutation(api.games.remove, { serverKey, targets })
+    }
     if (operation === 'row') await t.mutation(api.board.deleteRow, { ...game, row: 0 })
     if (operation === 'category')
       await t.mutation(api.board.deleteCategory, { ...game, categoryId: cell.categoryId })

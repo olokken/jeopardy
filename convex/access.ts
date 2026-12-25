@@ -1,5 +1,5 @@
 import { v } from 'convex/values'
-import { env, type QueryCtx } from './_generated/server'
+import { env, mutation, type QueryCtx } from './_generated/server'
 
 export const serverArgs = { serverKey: v.string() }
 export const gameArgs = { ...serverArgs, code: v.string() }
@@ -24,3 +24,24 @@ export async function requireGame(
   if (!game) throw new Error('No game has this code')
   return game
 }
+
+export const allowLogin = mutation({
+  args: { ...serverArgs, failed: v.boolean() },
+  returns: v.boolean(),
+  handler: async (ctx, { serverKey, failed }) => {
+    checkServerKey(serverKey)
+    const attempts = await ctx.db.query('adminAttempts').unique()
+    const now = Date.now()
+    if (attempts && attempts.until > now) {
+      if (attempts.failures >= 5) return false
+      if (failed)
+        await ctx.db.patch('adminAttempts', attempts._id, { failures: attempts.failures + 1 })
+      else await ctx.db.delete('adminAttempts', attempts._id)
+    } else if (failed) {
+      const window = { failures: 1, until: now + 60_000 }
+      if (attempts) await ctx.db.replace('adminAttempts', attempts._id, window)
+      else await ctx.db.insert('adminAttempts', window)
+    }
+    return true
+  },
+})

@@ -1,7 +1,8 @@
 import { v } from 'convex/values'
 import { mutation, query } from './_generated/server'
 import { checkServerKey, findGame, gameArgs, requireGame, serverArgs } from './access'
-import { getRowCount } from './board'
+import { ADMIN_PAGE_SIZE } from './rules'
+import { deleteImages, getRowCount } from './board'
 import { gameFields } from './schema'
 
 // Leaves out characters that are easy to confuse when read aloud or typed: 0/O and 1/I/L.
@@ -117,32 +118,16 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, { serverKey, targets }) => {
     checkServerKey(serverKey)
-    if (targets.length > 20) throw new Error('Select at most one page')
+    if (targets.length > ADMIN_PAGE_SIZE) throw new Error('Select at most one page')
     for (const target of targets) {
       const game = await findGame(ctx, target.code)
-      if (game?._creationTime === target.createdAt) await ctx.db.delete('games', game._id)
+      if (game?._creationTime !== target.createdAt) continue
+      await deleteImages(
+        ctx,
+        game.categories.flatMap((category) => category.questions),
+      )
+      await ctx.db.delete('games', game._id)
     }
     return null
-  },
-})
-
-export const allowLogin = mutation({
-  args: { ...serverArgs, failed: v.boolean() },
-  returns: v.boolean(),
-  handler: async (ctx, { serverKey, failed }) => {
-    checkServerKey(serverKey)
-    const attempts = await ctx.db.query('adminAttempts').unique()
-    const now = Date.now()
-    if (attempts && attempts.until > now) {
-      if (attempts.failures >= 5) return false
-      if (failed)
-        await ctx.db.patch('adminAttempts', attempts._id, { failures: attempts.failures + 1 })
-      else await ctx.db.delete('adminAttempts', attempts._id)
-    } else if (failed) {
-      const window = { failures: 1, until: now + 60_000 }
-      if (attempts) await ctx.db.replace('adminAttempts', attempts._id, window)
-      else await ctx.db.insert('adminAttempts', window)
-    }
-    return true
   },
 })

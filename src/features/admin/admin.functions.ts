@@ -1,6 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
+import { ADMIN_PAGE_SIZE } from '../../../convex/rules'
+import { getGame } from '../game/game.functions'
 import { api } from '../../../convex/_generated/api'
 import { env } from '@/env/server'
 import { convex } from '@/lib/convex.server'
@@ -41,14 +43,14 @@ export const inspectGame = createServerFn({ method: 'POST' })
   .validator(gameCodeSchema)
   .handler(async ({ data }): Promise<Game | null> => {
     requireAdmin()
-    return convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: data })
+    return getGame({ data: { code: data } })
   })
 export const deleteGames = createServerFn({ method: 'POST' })
   .validator(
     z
       .array(z.object({ code: gameCodeSchema, createdAt: z.number() }))
       .min(1)
-      .max(20),
+      .max(ADMIN_PAGE_SIZE),
   )
   .handler(async ({ data }) => {
     requireAdmin()

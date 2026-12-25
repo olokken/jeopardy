@@ -77,7 +77,7 @@ export const renameCategory = mutation({
   },
 })
 
-async function deleteImages(ctx: MutationCtx, questions: Question[]) {
+export async function deleteImages(ctx: MutationCtx, questions: Question[]) {
   await Promise.all(
     questions.map(async (question) => {
       if (question?.imageId) await ctx.storage.delete(question.imageId)

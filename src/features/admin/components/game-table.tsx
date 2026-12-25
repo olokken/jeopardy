@@ -1,3 +1,5 @@
+import { Table, TableHeader, TableBody, TableRow, TableHead } from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useState, useTransition } from 'react'
 import {
   AlertDialog,
@@ -17,7 +19,7 @@ export function GameTable({
   onDeleted,
 }: {
   games: Summary[]
-  onDeleted: (codes: string[]) => void
+  onDeleted: (targets: Summary[]) => void
 }) {
   const [selected, setSelected] = useState<Summary[]>([])
   const [targets, setTargets] = useState<Summary[]>([])
@@ -30,7 +32,7 @@ export function GameTable({
         await deleteGames({ data: targets.map(({ code, createdAt }) => ({ code, createdAt })) })
         setTargets([])
         setSelected([])
-        onDeleted(targets.map((game) => game.code))
+        onDeleted(targets)
       } catch {
         setFailed(true)
       }
@@ -45,27 +47,26 @@ export function GameTable({
           </Button>
         </div>
       )}
-      <table className="w-full text-left text-sm whitespace-nowrap tabular-nums">
-        <thead className="bg-muted text-muted-foreground">
-          <tr>
-            <th className="w-8 p-3">
-              <input
-                type="checkbox"
+      <Table className="w-full text-left text-sm whitespace-nowrap tabular-nums">
+        <TableHeader className="bg-muted text-muted-foreground">
+          <TableRow>
+            <TableHead className="w-8 p-3">
+              <Checkbox
                 aria-label="Select page"
                 checked={selected.length === games.length}
-                onChange={(event) => setSelected(event.target.checked ? games : [])}
+                onCheckedChange={(checked) => setSelected(checked === true ? games : [])}
               />
-            </th>
+            </TableHead>
             {['Game code', 'Created (Oslo)', 'Questions', 'Teams', 'Progress', 'Actions'].map(
               (title) => (
-                <th key={title} className="p-3 font-medium">
+                <TableHead key={title} className="p-3 font-medium">
                   {title}
-                </th>
+                </TableHead>
               ),
             )}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {games.map((game) => (
             <GameRow
               key={game.code}
@@ -81,8 +82,8 @@ export function GameTable({
               onDelete={() => setTargets([game])}
             />
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       <AlertDialog
         open={targets.length > 0}
         onOpenChange={(open) => {

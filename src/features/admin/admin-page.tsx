@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { loadAdmin, signIn } from './admin.functions'
-
 import { Dashboard } from './components/dashboard'
 
 export const Route = createFileRoute('/admin')({
@@ -15,7 +14,7 @@ export const Route = createFileRoute('/admin')({
 })
 function AdminPage() {
   const { games, loadedAt } = Route.useLoaderData()
-  return games ? <Dashboard initialGames={games} loadedAt={loadedAt} /> : <Login />
+  return games ? <Dashboard key={loadedAt} initialGames={games} loadedAt={loadedAt} /> : <Login />
 }
 function Login() {
   const [error, setError] = useState('')

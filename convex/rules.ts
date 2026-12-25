@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+export const ADMIN_PAGE_SIZE = 20
 export const CATEGORY_LIMITS = { min: 1, max: 6 }
 export const ROW_LIMITS = { min: 1, max: 10 }
 export const TEAM_LIMITS = { min: 2, max: 6 }

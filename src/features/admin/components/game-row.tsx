@@ -1,3 +1,7 @@
+import { QuestionImage } from '@/features/game/components/question-image'
+import { getSpotifyTrackUrl } from '@/features/game/spotify'
+import { TableRow, TableCell } from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useState, useTransition } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, Trash2 } from 'lucide-react'
@@ -37,16 +41,15 @@ export function GameRow({
   }
   return (
     <>
-      <tr className="border-t hover:bg-muted/40 [&>td]:p-3">
-        <td>
-          <input
-            type="checkbox"
+      <TableRow className="border-t hover:bg-muted/40 [&>td]:p-3">
+        <TableCell>
+          <Checkbox
             checked={selected}
-            onChange={onSelect}
+            onCheckedChange={onSelect}
             aria-label={'Select ' + game.code}
           />
-        </td>
-        <td>
+        </TableCell>
+        <TableCell>
           <Button
             variant="ghost"
             className="font-mono tracking-wide"
@@ -56,16 +59,16 @@ export function GameRow({
             <ChevronRight className={expanded ? 'rotate-90' : ''} />
             {game.code}
           </Button>
-        </td>
-        <td>{dateTime.format(game.createdAt)}</td>
-        <td>
+        </TableCell>
+        <TableCell>{dateTime.format(game.createdAt)}</TableCell>
+        <TableCell>
           {game.filled}/{game.capacity}
-        </td>
-        <td>{game.teams.length}</td>
-        <td>
+        </TableCell>
+        <TableCell>{game.teams.length}</TableCell>
+        <TableCell>
           {game.used}/{game.filled}
-        </td>
-        <td>
+        </TableCell>
+        <TableCell>
           <Button
             variant="ghost"
             size="icon"
@@ -75,11 +78,11 @@ export function GameRow({
           >
             <Trash2 />
           </Button>
-        </td>
-      </tr>
+        </TableCell>
+      </TableRow>
       {expanded && (
-        <tr>
-          <td colSpan={7} className="bg-muted/40 p-5 whitespace-normal">
+        <TableRow>
+          <TableCell colSpan={7} className="bg-muted/40 p-5 whitespace-normal">
             {loading ? (
               'Loading game…'
             ) : details ? (
@@ -87,8 +90,8 @@ export function GameRow({
             ) : (
               <p role="alert">Game unavailable. Reload the page to try again.</p>
             )}
-          </td>
-        </tr>
+          </TableCell>
+        </TableRow>
       )}
     </>
   )
@@ -130,6 +133,25 @@ function Details({ game }: { game: Game }) {
                       Row {row + 1}
                       {cell.isUsed ? ' · Played' : ''}
                     </p>
+                    {cell.imageRevision && (
+                      <QuestionImage
+                        code={game.code}
+                        cell={{ categoryId: category.id, row }}
+                        revision={cell.imageRevision}
+                        size={cell.imageSize}
+                        enlarge
+                      />
+                    )}
+                    {cell.song && (
+                      <a
+                        className="underline"
+                        href={getSpotifyTrackUrl(cell.song.trackId)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open song
+                      </a>
+                    )}
                     <p className="whitespace-pre-wrap">{cell.question}</p>
                     <p className="whitespace-pre-wrap text-muted-foreground">{cell.answer}</p>
                   </div>

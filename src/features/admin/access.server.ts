@@ -36,7 +36,10 @@ export function requireAdmin() {
 }
 export async function login(input: string): Promise<Result<null, 'limited' | 'invalid'>> {
   const failed = !timingSafeEqual(digest(input), digest(password()))
-  const allowed = await convex.mutation(api.games.allowLogin, { serverKey: env.SERVER_KEY, failed })
+  const allowed = await convex.mutation(api.access.allowLogin, {
+    serverKey: env.SERVER_KEY,
+    failed,
+  })
   if (!allowed) return { success: false, error: 'limited' }
   if (failed) return { success: false, error: 'invalid' }
   const expires = String(Date.now() + lifetime * 1000)

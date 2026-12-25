@@ -1,10 +1,11 @@
+import { NativeSelect } from '@/components/ui/native-select'
+import { ADMIN_PAGE_SIZE } from '../../../../convex/rules'
 import { GameTable } from './game-table'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { signOut, type Summary } from '../admin.functions'
 
-const pageSize = 20
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo' })
 function Statistics({ games, loadedAt }: { games: Summary[]; loadedAt: number }) {
   const today = day.format(loadedAt)
@@ -37,7 +38,10 @@ export function Dashboard({
   initialGames: Summary[]
   loadedAt: number
 }) {
-  const [games, setGames] = useState(initialGames)
+  const [removed, setRemoved] = useState<Summary[]>([])
+  const games = initialGames.filter(
+    (game) => !removed.some((item) => item.code === game.code && item.createdAt === game.createdAt),
+  )
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All boards')
   const [order, setOrder] = useState('Newest first')
@@ -51,9 +55,9 @@ export function Dashboard({
       ),
   )
   if (order === 'Oldest first') matches.reverse()
-  const pages = Math.max(1, Math.ceil(matches.length / pageSize))
+  const pages = Math.max(1, Math.ceil(matches.length / ADMIN_PAGE_SIZE))
   const current = Math.min(page, pages)
-  const visible = matches.slice((current - 1) * pageSize, current * pageSize)
+  const visible = matches.slice((current - 1) * ADMIN_PAGE_SIZE, current * ADMIN_PAGE_SIZE)
   return (
     <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-8 md:p-10">
       <header className="flex items-center justify-between">
@@ -77,8 +81,7 @@ export function Dashboard({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select
-          className="h-8 rounded-lg border px-2 text-sm"
+        <NativeSelect
           aria-label="Board status"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
@@ -86,16 +89,15 @@ export function Dashboard({
           {['All boards', 'Empty', 'Partially filled', 'Complete'].map((value) => (
             <option key={value}>{value}</option>
           ))}
-        </select>
-        <select
-          className="h-8 rounded-lg border px-2 text-sm"
+        </NativeSelect>
+        <NativeSelect
           aria-label="Sort by creation date"
           value={order}
           onChange={(event) => setOrder(event.target.value)}
         >
           <option>Newest first</option>
           <option>Oldest first</option>
-        </select>
+        </NativeSelect>
       </div>
       {visible.length === 0 ? (
         <p className="py-12 text-center text-muted-foreground">No games found</p>
@@ -103,7 +105,7 @@ export function Dashboard({
         <GameTable
           key={JSON.stringify([search, filter, order, current])}
           games={visible}
-          onDeleted={(codes) => setGames(games.filter((game) => !codes.includes(game.code)))}
+          onDeleted={(targets) => setRemoved([...removed, ...targets])}
         />
       )}
       <footer className="flex items-center justify-between gap-2 text-sm">
