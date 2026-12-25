@@ -1,3 +1,7 @@
+## Plan before implementing
+
+Do not start implementing until the user explicitly instructs you to. Until then, only plan: read code, ask questions, and propose an approach, without editing files. Describing a feature, bug, or idea is a request for a plan. Approval covers only the work it was given for.
+
 ## Working on code
 
 Read and follow the [coding standards](docs/CODING_STANDARDS.md) before editing code.
