@@ -20,5 +20,5 @@
     "noUnusedParameters": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "lint", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "convex", "lint", "vite.config.ts", "vitest.config.ts"]
 }

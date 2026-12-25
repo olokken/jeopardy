@@ -1,0 +1,166 @@
+import { v } from 'convex/values'
+import type { Doc } from './_generated/dataModel'
+import { mutation } from './_generated/server'
+import { gameArgs, requireGame } from './access'
+import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionTextSchema } from './rules'
+
+type Category = Doc<'games'>['categories'][number]
+type Question = Category['questions'][number]
+
+const categoryArgs = { ...gameArgs, categoryId: v.string() }
+const cellArgs = { ...categoryArgs, row: v.number() }
+
+export function getRowCount(categories: Category[]) {
+  return categories[0]?.questions.length ?? 0
+}
+
+function updateCategory(
+  categories: Category[],
+  categoryId: string,
+  update: (category: Category) => Category,
+) {
+  if (!categories.some(({ id }) => id === categoryId)) throw new Error('No such category')
+  return categories.map((category) => (category.id === categoryId ? update(category) : category))
+}
+
+function checkRow(categories: Category[], row: number) {
+  const isOnBoard = Number.isInteger(row) && row >= 0 && row < getRowCount(categories)
+  if (!isOnBoard) throw new Error('No such row')
+}
+
+function updateQuestion(
+  categories: Category[],
+  { categoryId, row }: { categoryId: string; row: number },
+  update: (question: Question) => Question,
+) {
+  checkRow(categories, row)
+  return updateCategory(categories, categoryId, (category) => ({
+    ...category,
+    questions: category.questions.map((question, index) =>
+      index === row ? update(question) : question,
+    ),
+  }))
+}
+
+export const addCategory = mutation({
+  args: gameArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    if (categories.length >= CATEGORY_LIMITS.max) throw new Error('Too many categories')
+
+    const category = {
+      id: crypto.randomUUID(),
+      name: `Category ${categories.length + 1}`,
+      questions: Array.from({ length: getRowCount(categories) }, () => null),
+    }
+    await ctx.db.patch('games', _id, { categories: [...categories, category] })
+    return null
+  },
+})
+
+export const renameCategory = mutation({
+  args: { ...categoryArgs, name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    const name = nameSchema.parse(args.name)
+    await ctx.db.patch('games', _id, {
+      categories: updateCategory(categories, args.categoryId, (category) => ({
+        ...category,
+        name,
+      })),
+    })
+    return null
+  },
+})
+
+export const deleteCategory = mutation({
+  args: categoryArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    if (categories.length <= CATEGORY_LIMITS.min) throw new Error('Too few categories')
+
+    await ctx.db.patch('games', _id, {
+      categories: categories.filter(({ id }) => id !== args.categoryId),
+    })
+    return null
+  },
+})
+
+export const addRow = mutation({
+  args: gameArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    if (getRowCount(categories) >= ROW_LIMITS.max) throw new Error('Too many rows')
+
+    await ctx.db.patch('games', _id, {
+      categories: categories.map((category) => ({
+        ...category,
+        questions: [...category.questions, null],
+      })),
+    })
+    return null
+  },
+})
+
+export const deleteRow = mutation({
+  args: { ...gameArgs, row: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    checkRow(categories, args.row)
+    if (getRowCount(categories) <= ROW_LIMITS.min) throw new Error('Too few rows')
+
+    await ctx.db.patch('games', _id, {
+      categories: categories.map((category) => ({
+        ...category,
+        questions: category.questions.filter((_, index) => index !== args.row),
+      })),
+    })
+    return null
+  },
+})
+
+export const saveQuestion = mutation({
+  args: { ...cellArgs, question: v.string(), answer: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    const text = questionTextSchema.parse({ question: args.question, answer: args.answer })
+    await ctx.db.patch('games', _id, {
+      categories: updateQuestion(categories, args, (current) => ({
+        ...text,
+        isUsed: current?.isUsed ?? false,
+      })),
+    })
+    return null
+  },
+})
+
+export const clearQuestion = mutation({
+  args: cellArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    await ctx.db.patch('games', _id, { categories: updateQuestion(categories, args, () => null) })
+    return null
+  },
+})
+
+export const setQuestionUsed = mutation({
+  args: { ...cellArgs, isUsed: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { _id, categories } = await requireGame(ctx, args)
+    await ctx.db.patch('games', _id, {
+      categories: updateQuestion(categories, args, (question) => {
+        if (!question) throw new Error('No question in this cell')
+        return { ...question, isUsed: args.isUsed }
+      }),
+    })
+    return null
+  },
+})

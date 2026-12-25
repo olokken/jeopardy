@@ -1,0 +1,14 @@
+import { z } from 'zod'
+
+export const CATEGORY_LIMITS = { min: 1, max: 6 }
+export const ROW_LIMITS = { min: 1, max: 10 }
+export const TEAM_LIMITS = { min: 2, max: 6 }
+export const TEXT_MAX_LENGTH = 500
+export const NAME_MAX_LENGTH = 40
+
+export const nameSchema = z.string().trim().min(1).max(NAME_MAX_LENGTH)
+export const scoreSchema = z.int().min(-1_000_000).max(1_000_000)
+export const questionTextSchema = z.object({
+  question: z.string().trim().min(1, 'Enter a question.').max(TEXT_MAX_LENGTH),
+  answer: z.string().trim().min(1, 'Enter an answer.').max(TEXT_MAX_LENGTH),
+})

@@ -10,33 +10,53 @@
 
 import { Route as rootRouteImport } from './app/root'
 import { Route as featuresHomeHomePageRouteImport } from './features/home/home-page'
+import { Route as featuresGameEditPageRouteImport } from './features/game/edit-page'
+import { Route as featuresPlayPlayPageRouteImport } from './features/play/play-page'
 
 const featuresHomeHomePageRoute = featuresHomeHomePageRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const featuresGameEditPageRoute = featuresGameEditPageRouteImport.update({
+  id: '/games/$code',
+  path: '/games/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const featuresPlayPlayPageRoute = featuresPlayPlayPageRouteImport.update({
+  id: '/games/$code/play',
+  path: '/games/$code/play',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameEditPageRoute
+  '/games/$code/play': typeof featuresPlayPlayPageRoute
 }
 export interface FileRoutesByTo {
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameEditPageRoute
+  '/games/$code/play': typeof featuresPlayPlayPageRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof featuresHomeHomePageRoute
+  '/games/$code': typeof featuresGameEditPageRoute
+  '/games/$code/play': typeof featuresPlayPlayPageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/games/$code' | '/games/$code/play'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/games/$code' | '/games/$code/play'
+  id: '__root__' | '/' | '/games/$code' | '/games/$code/play'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   featuresHomeHomePageRoute: typeof featuresHomeHomePageRoute
+  featuresGameEditPageRoute: typeof featuresGameEditPageRoute
+  featuresPlayPlayPageRoute: typeof featuresPlayPlayPageRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +68,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof featuresHomeHomePageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/games/$code': {
+      id: '/games/$code'
+      path: '/games/$code'
+      fullPath: '/games/$code'
+      preLoaderRoute: typeof featuresGameEditPageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/games/$code/play': {
+      id: '/games/$code/play'
+      path: '/games/$code/play'
+      fullPath: '/games/$code/play'
+      preLoaderRoute: typeof featuresPlayPlayPageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   featuresHomeHomePageRoute: featuresHomeHomePageRoute,
+  featuresGameEditPageRoute: featuresGameEditPageRoute,
+  featuresPlayPlayPageRoute: featuresPlayPlayPageRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
