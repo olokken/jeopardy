@@ -35,5 +35,6 @@ export const gameFields = {
 }
 
 export default defineSchema({
+  adminAttempts: defineTable({ failures: v.number(), until: v.number() }),
   games: defineTable(gameFields).index('by_code', ['code']),
 })

@@ -222,6 +222,30 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
 
+it('lists newest games first and deletes only confirmed games with the server key', async () => {
+  const { t, game, getGame } = await startGame()
+  const second = await t.mutation(api.games.create, { serverKey })
+  const third = await t.mutation(api.games.create, { serverKey })
+  const args = { serverKey, cursor: null }
+  await expect(t.query(api.games.directory, { ...args, serverKey: 'bad' })).rejects.toThrow()
+  const { page } = await t.query(api.games.directory, args)
+  expect(page.map((row) => row.code)).toEqual([third, second, game.code])
+  expect(page[0]).toMatchObject({ filled: 0, used: 0, capacity: 25, teams: ['Team 1', 'Team 2'] })
+  const targets = page.slice(0, 2).map(({ code, createdAt }) => ({ code, createdAt }))
+  await expect(t.mutation(api.games.remove, { serverKey: 'bad', targets })).rejects.toThrow()
+  await t.mutation(api.games.remove, { serverKey, targets })
+  expect(await t.query(api.games.get, { serverKey, code: second })).toBeNull()
+  expect(await t.query(api.games.get, { serverKey, code: third })).toBeNull()
+  expect((await getGame()).code).toBe(game.code)
+})
+
+it('blocks login after five failed attempts across requests', async () => {
+  const { t } = await startGame()
+  for (let i = 0; i < 5; i++)
+    expect(await t.mutation(api.access.allowLogin, { serverKey, failed: true })).toBe(true)
+  expect(await t.mutation(api.access.allowLogin, { serverKey, failed: false })).toBe(false)
+})
+
 const imageBytes = {
   type: 'image/webp' as const,
   bytes: Uint8Array.from(atob('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'), (c) =>
@@ -253,7 +277,7 @@ it('saves an image alone and only reads it through its game and cell', async () 
   expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
 })
 
-it.each(['replace', 'remove', 'clear', 'row', 'category'])(
+it.each(['replace', 'remove', 'clear', 'row', 'category', 'game'])(
   'deletes the old file on %s',
   async (operation) => {
     const { t, game, getCategoryId, getGame } = await startGame()
@@ -261,6 +285,16 @@ it.each(['replace', 'remove', 'clear', 'row', 'category'])(
     await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
     const id = (await getGame()).categories[0]?.questions[0]?.imageId
     if (!id) throw new Error('Missing image')
+    if (operation === 'game') {
+      const { page } = await t.query(api.games.directory, { serverKey, cursor: null })
+      const targets = page.map(({ code, createdAt }) => ({ code, createdAt }))
+      await t.mutation(api.games.remove, {
+        serverKey,
+        targets: targets.map((target) => ({ ...target, createdAt: 0 })),
+      })
+      expect((await getGame()).code).toEqual(game.code)
+      await t.mutation(api.games.remove, { serverKey, targets })
+    }
     if (operation === 'row') await t.mutation(api.board.deleteRow, { ...game, row: 0 })
     if (operation === 'category')
       await t.mutation(api.board.deleteCategory, { ...game, categoryId: cell.categoryId })
