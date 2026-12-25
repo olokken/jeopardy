@@ -127,6 +127,13 @@ export const uploadQuestion = createServerFn({ method: 'POST' })
     })
   })
 
+export const moveQuestion = createServerFn({ method: 'POST' })
+  .validator(cellSchema.extend({ toRow: z.int().min(0), version: z.int().min(0) }))
+  .handler(
+    async ({ data }) =>
+      await convex.mutation(api.board.moveQuestion, { ...data, serverKey: env.SERVER_KEY }),
+  )
+
 export const clearQuestion = createServerFn({ method: 'POST' })
   .validator(cellSchema)
   .handler(

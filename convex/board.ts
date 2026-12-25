@@ -222,6 +222,37 @@ export const saveQuestion = mutation({
   },
 })
 
+export const moveQuestion = mutation({
+  args: { ...cellArgs, toRow: v.number(), version: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const game = await requireGame(ctx, args)
+    if ((game.version ?? 0) !== args.version) throw new Error('Game changed')
+    const { categories, play } = game
+    const { categoryId, row, toRow } = args
+    checkRow(categories, row)
+    checkRow(categories, toRow)
+    const moved = updateCategory(categories, categoryId, (category) => {
+      const questions = [...category.questions]
+      const question = questions[row]
+      if (!question) throw new Error('No question in this cell')
+      questions[row] = questions[toRow] ?? null
+      questions[toRow] = question
+      return { ...category, questions }
+    })
+
+    const movesOpenQuestion =
+      play?.type === 'question' &&
+      play.categoryId === categoryId &&
+      (play.row === row || play.row === toRow)
+    await patchGame(ctx, game, {
+      categories: moved,
+      ...(movesOpenQuestion && { play: { ...play, row: play.row === row ? toRow : row } }),
+    })
+    return null
+  },
+})
+
 export const clearQuestion = mutation({
   args: cellArgs,
   returns: v.null(),
