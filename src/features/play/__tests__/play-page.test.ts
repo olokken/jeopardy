@@ -391,8 +391,10 @@ it('shows rapid score changes immediately and rolls back only the failed click',
   const score = screen.getByLabelText<HTMLInputElement>('Score for Red')
   await user.dblClick(screen.getByRole('button', { name: 'Give Red 300' }))
   expect(score.value).toBe('700')
+  expect(changeScore).toHaveBeenCalledTimes(1)
   first.resolve(null)
   expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(changeScore).toHaveBeenCalledTimes(2)
   expect(score.value).toBe('400')
   vi.mocked(getGame).mockResolvedValue({
     ...game,
@@ -427,4 +429,21 @@ it('keeps a newer score change visible through an earlier refresh', async () => 
   second.resolve(null)
   expect(await screen.findAllByText('500')).toHaveLength(2)
   expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('1Red700')
+})
+
+it('retries only the refresh after a successful score change', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const router = await renderPath('/games/ABC234/play')
+  vi.spyOn(router, 'invalidate').mockRejectedValueOnce(new Error('offline'))
+  await user.click(screen.getByRole('button', { name: 'Geography for 300' }))
+  await user.click(screen.getByRole('button', { name: 'Give Red 300' }))
+  expect(await screen.findByText('Could not load the game')).toBeTruthy()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    teams: game.teams.map((team) => ({ ...team, score: 400 })),
+  })
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect((await screen.findByLabelText<HTMLInputElement>('Score for Red')).value).toBe('400')
+  expect(changeScore).toHaveBeenCalledTimes(1)
 })

@@ -8,4 +8,5 @@ export async function renderPath(path: string) {
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) })
   await router.load()
   render(createElement(RouterProvider, { router }), { container: document })
+  return router
 }

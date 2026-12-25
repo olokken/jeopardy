@@ -254,8 +254,22 @@ it('previews a local image and retries an image-only save without losing it', as
   await user.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByAltText('Question image')).toBeTruthy()
+  const upload = createDeferred<null>()
+  vi.mocked(uploadQuestion).mockReturnValueOnce(upload.promise)
   await user.click(screen.getByRole('button', { name: 'Save' }))
   const data = vi.mocked(uploadQuestion).mock.calls[1]?.[0].data
+  expect(screen.getByRole('button', { name: 'Music for 200, image' })).toBeTruthy()
+  const saved = structuredClone(game)
+  const music = saved.categories.find((category) => category.id === 'music')
+  if (!music) throw new Error('Missing music category')
+  music.questions[1] = { question: '', answer: 'Bergen', imageRevision: 'uploaded', isUsed: false }
+  vi.mocked(getGame).mockResolvedValue(saved)
+  upload.resolve(null)
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Music for 200, image' }).disabled,
+    ).toBe(false),
+  )
   expect(data?.get('answer')).toBe('Bergen')
   expect(data?.get('question')).toBe('')
   expect(data?.get('image')).toMatchObject({ type: 'image/avif', size: 7 })

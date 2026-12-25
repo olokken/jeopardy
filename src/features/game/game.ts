@@ -46,6 +46,10 @@ export function getRows({ rowCount }: Game) {
   return Array.from({ length: rowCount }, (_, row) => row)
 }
 
+export function findTeam({ teams }: Game, teamId: string) {
+  return teams.find(({ id }) => id === teamId)
+}
+
 export function findCategory({ categories }: Game, categoryId: string) {
   return categories.find(({ id }) => id === categoryId)
 }

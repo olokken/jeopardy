@@ -4,7 +4,7 @@ import { CATEGORY_LIMITS, NAME_MAX_LENGTH, ROW_LIMITS, nameSchema } from '../../
 import { Button } from '@/components/ui/button'
 import { findCategory, getPoints, getRows, type Category, type Cell, type Game } from '../game'
 import { addCategory, addRow, deleteCategory, deleteRow, renameCategory } from '../game.functions'
-import type { Save } from '../use-save'
+import { pendingId, isPendingId, type Save } from '../use-save'
 import { QuestionButton } from './question-button'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
@@ -39,7 +39,7 @@ export function EditBoard({
           {categories.map(({ id, name, questions }) => (
             <div key={id} className="flex gap-1">
               <EditableValue
-                disabled={id.startsWith('pending-')}
+                disabled={isPendingId(id)}
                 label={`Name of category ${name}`}
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
@@ -92,7 +92,7 @@ export function EditBoard({
                   code={code}
                   key={category.id}
                   disabled={
-                    category.id.startsWith('pending-') ||
+                    isPendingId(category.id) ||
                     row >= savedRows ||
                     dialogs.some((cell) => cell.categoryId === category.id && cell.row === row)
                   }
@@ -127,7 +127,7 @@ export function EditBoard({
             save(() => addCategory({ data: { code } }), {
               update({ categories, rowCount }) {
                 categories.push({
-                  id: `pending-${categories.length}`,
+                  id: pendingId(categories.length),
                   name: `Category ${categories.length + 1}`,
                   questions: Array.from({ length: rowCount }, () => null),
                 })
@@ -168,18 +168,19 @@ function EditCell({ disabled, code, category, row, onOpen }: EditCellProps) {
     )
   }
 
+  const hasImage = Boolean(question.imageRevision || question.imageSize)
   return (
     <QuestionButton
       code={code}
       cell={{ categoryId: category.id, row }}
       revision={question.imageRevision}
       variant="outline"
-      aria-label={question.imageRevision ? `${label}, image` : label}
+      aria-label={hasImage ? `${label}, image` : label}
       disabled={disabled}
       onClick={onOpen}
       className="h-auto min-h-20 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >
-      {question.imageRevision && <span className="text-xs text-muted-foreground">Image</span>}
+      {hasImage && <span className="text-xs text-muted-foreground">Image</span>}
       <span className="line-clamp-4">{question.question}</span>
       <span className="line-clamp-3 font-normal text-muted-foreground">{question.answer}</span>
     </QuestionButton>

@@ -2,9 +2,9 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { NAME_MAX_LENGTH, TEAM_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { Game } from '../game'
+import { findTeam, type Game } from '../game'
 import { addTeam, deleteTeam, renameTeam } from '../game.functions'
-import type { Save } from '../use-save'
+import { pendingId, isPendingId, type Save } from '../use-save'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
@@ -29,7 +29,7 @@ export function TeamEditor({
           {teams.map(({ id, name, score }) => (
             <li key={id} className="flex gap-1">
               <EditableValue
-                disabled={id.startsWith('pending-')}
+                disabled={isPendingId(id)}
                 label={`Name of team ${name}`}
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
@@ -37,7 +37,7 @@ export function TeamEditor({
                 onSave={(value) =>
                   save(() => renameTeam({ data: { code, teamId: id, name: value } }), {
                     update(draft) {
-                      const team = draft.teams.find((team) => team.id === id)
+                      const team = findTeam(draft, id)
                       if (team) team.name = value
                     },
                   })
@@ -66,7 +66,7 @@ export function TeamEditor({
             save(() => addTeam({ data: { code } }), {
               update({ teams }) {
                 teams.push({
-                  id: `pending-${teams.length}`,
+                  id: pendingId(teams.length),
                   name: `Team ${teams.length + 1}`,
                   score: 0,
                 })

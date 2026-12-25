@@ -22,7 +22,7 @@ export const Route = createFileRoute('/games/$code')({
 
 function EditPage() {
   const loaded = Route.useLoaderData()
-  const { game, save, isSaving, hasFailed, isDeleting } = useSave(loaded)
+  const { game, save, isSaving, hasFailed, isEditingBlocked } = useSave(loaded)
   const [dialogs, setDialogs] = useState<Cell[]>([])
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
@@ -72,7 +72,7 @@ function EditPage() {
         </div>
       </header>
       {hasFailed && <SaveError />}
-      <div inert={isDeleting} className="flex flex-col gap-8">
+      <div inert={isEditingBlocked} className="flex flex-col gap-8">
         <EditBoard
           game={game}
           save={save}

@@ -127,6 +127,7 @@ export function QuestionDialog({ active, save, game, cell, onClose }: QuestionDi
             ...(image === undefined &&
               current?.imageRevision && { imageRevision: current.imageRevision }),
             ...(image === undefined && current?.imageSize && { imageSize: current.imageSize }),
+            ...(image && preview && { imageSize: preview.size }),
           }
         },
       },

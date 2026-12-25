@@ -3,7 +3,7 @@ import { scoreSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EditableValue } from '@/features/game/components/editable-value'
-import type { Game } from '@/features/game/game'
+import { findTeam, type Game } from '@/features/game/game'
 import { changeScore, setScore } from '@/features/game/game.functions'
 import type { Save } from '@/features/game/use-save'
 
@@ -25,7 +25,7 @@ export function Scoreboard({
   function handleChange(teamId: string, amount: number) {
     save(() => changeScore({ data: { code, teamId, amount } }), {
       update(draft) {
-        const team = draft.teams.find((team) => team.id === teamId)
+        const team = findTeam(draft, teamId)
         if (team) team.score += amount
       },
     })
@@ -57,7 +57,7 @@ export function Scoreboard({
                     onSave={(value) =>
                       save(() => setScore({ data: { code, teamId: id, score: Number(value) } }), {
                         update(draft) {
-                          const team = draft.teams.find((team) => team.id === id)
+                          const team = findTeam(draft, id)
                           if (team) team.score = Number(value)
                         },
                       })
