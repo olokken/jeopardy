@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import type { Cell } from '../game'
-import { getQuestionImage } from '../game.functions'
+import { loadQuestionImage } from '../load-question-image'
 
 interface QuestionImageProps {
   code: string
@@ -33,12 +33,7 @@ export function QuestionImage({
     let source: string | undefined
     startTransition(async () => {
       try {
-        let image = local
-        if (!image) {
-          const response = await getQuestionImage({ data: { code, categoryId, row } })
-          if (!response.ok) throw new Error('Image unavailable')
-          image = await response.blob()
-        }
+        const image = local ?? (await loadQuestionImage(code, { categoryId, row }))
         if (!active) return
         source = URL.createObjectURL(image)
         setUrl(source)

@@ -1,8 +1,10 @@
 import { isStaticImage } from '../../../convex/image'
-export async function prepareImage(file: File) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('Choose an image up to 20 MB.')
+import type { Result } from '@/lib/result'
+
+export async function prepareImage(file: File): Promise<Result<Blob, 'tooLarge' | 'unsupported'>> {
+  if (file.size > 20 * 1024 * 1024) return { success: false, error: 'tooLarge' }
   if (!isStaticImage(file.type, await file.arrayBuffer()))
-    throw new Error('Choose a static JPEG, PNG, WebP or AVIF image.')
+    return { success: false, error: 'unsupported' }
   const bitmap = await createImageBitmap(file)
   try {
     const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height))
@@ -16,7 +18,7 @@ export async function prepareImage(file: File) {
     for (const type of ['image/avif', 'image/webp'] as const) {
       try {
         const blob = await canvas.convertToBlob({ type, quality: 0.85 })
-        if (blob.type === type) return blob
+        if (blob.type === type) return { success: true, data: blob }
       } catch (error) {
         if (type === 'image/webp') throw error
       }

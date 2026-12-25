@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Game } from '../game'
@@ -218,8 +218,7 @@ it('offers to try again when the game cannot be loaded', async () => {
   expect(await screen.findByRole('heading', { name: 'ABC234' })).toBeTruthy()
 })
 
-it('previews a local image and retries an image-only save without losing it', async () => {
-  const user = userEvent.setup()
+function stubImageProcessing() {
   vi.stubGlobal('createImageBitmap', async () => ({ width: 10, height: 10, close: vi.fn() }))
   vi.stubGlobal(
     'OffscreenCanvas',
@@ -232,8 +231,14 @@ it('previews a local image and retries an image-only save without losing it', as
       }
     },
   )
-  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  return { create, revoke }
+}
+
+it('previews a local image and retries an image-only save without losing it', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
   vi.mocked(uploadQuestion).mockRejectedValueOnce(new Error('offline'))
   await renderPath('/games/ABC234')
   await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
@@ -275,4 +280,26 @@ it('indicates an image without fetching it and prevents removing the only clue',
   await user.click(screen.getByRole('button', { name: 'Save' }))
   expect(screen.getByRole('alert').textContent).toContain('Enter a question or add an image')
   expect(saveQuestion).not.toHaveBeenCalled()
+})
+
+it('pastes a clue, replaces it by drop and discards both previews on cancel', async () => {
+  const user = userEvent.setup()
+  const { create, revoke } = stubImageProcessing()
+  create.mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second')
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  const dialog = screen.getByRole('dialog')
+  const file = new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' })
+  fireEvent.paste(screen.getByLabelText('Question'), { clipboardData: { files: [file] } })
+  expect((await screen.findByAltText('Question image')).getAttribute('src')).toBe('blob:first')
+  fireEvent.drop(dialog, { dataTransfer: { files: [file] } })
+  await waitFor(() =>
+    expect(screen.getByAltText('Question image').getAttribute('src')).toBe('blob:second'),
+  )
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(uploadQuestion).not.toHaveBeenCalled()
+  expect(saveQuestion).not.toHaveBeenCalled()
+  expect(revoke).toHaveBeenCalledWith('blob:first')
+  expect(revoke).toHaveBeenCalledWith('blob:second')
 })

@@ -27,22 +27,23 @@ it('fits a portrait into 1920 pixels and falls back when AVIF returns PNG', asyn
     },
   )
   const result = await prepareImage(source)
-  expect(result.type).toBe('image/webp')
+  if (!result.success) throw new Error(result.error)
+  expect(result.data.type).toBe('image/webp')
   expect(encode.mock.calls.map((call) => call[0].type)).toEqual(['image/avif', 'image/webp'])
 })
 
 it.each([
   ['image/gif', 'GIF89a'],
-  ['image/webp', 'RIFF0000WEBPANIM'],
-  ['image/png', '\x89PNG\r\n\x1a\n0000acTL'],
+  ['image/webp', 'RIFF0000WEBPANIM\0\0\0\0VP8L\x01\0\0\0x'],
+  ['image/png', '\x89PNG\r\n\x1a\n\0\0\0\0acTL0000\0\0\0\x01IDATx'],
   ['image/avif', '0000ftypavis'],
   ['image/jpeg', 'GIF89a'],
 ])('rejects animated or mislabeled %s before decoding', async (type, header) => {
   const file = new File([Uint8Array.from(header, (c) => c.charCodeAt(0))], 'image', { type })
-  await expect(prepareImage(file)).rejects.toThrow('static')
+  expect(await prepareImage(file)).toEqual({ success: false, error: 'unsupported' })
 })
 
 it('rejects originals above 20 MB', async () => {
   const file = new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'large.jpg', { type: 'image/jpeg' })
-  await expect(prepareImage(file)).rejects.toThrow('20 MB')
+  expect(await prepareImage(file)).toEqual({ success: false, error: 'tooLarge' })
 })

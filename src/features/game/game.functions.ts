@@ -1,3 +1,4 @@
+import { readQuestionImage } from './image-upload.server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { api } from '../../../convex/_generated/api'
@@ -106,14 +107,13 @@ export const uploadQuestion = createServerFn({ method: 'POST' })
     const { image, ...fields } = questionInputSchema
       .extend({
         row: z.coerce.number().int().min(0),
-        image: z.file().mime(['image/webp', 'image/avif']),
+        image: z.file().max(20 * 1024 * 1024),
       })
       .parse(Object.fromEntries(data))
-    const type = z.enum(['image/webp', 'image/avif']).parse(image.type)
     return await convex.mutation(api.board.saveQuestion, {
       ...fields,
       serverKey: env.SERVER_KEY,
-      image: { type, bytes: await image.arrayBuffer() },
+      image: await readQuestionImage(image),
     })
   })
 

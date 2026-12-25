@@ -40,9 +40,16 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
     setError(undefined)
     startPreparing(async () => {
       try {
-        setImage(await prepareImage(file))
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Could not read the image.')
+        const result = await prepareImage(file)
+        if (result.success) setImage(result.data)
+        else
+          setError(
+            result.error === 'tooLarge'
+              ? 'Choose an image up to 20 MB.'
+              : 'Choose a static JPEG, PNG, WebP or AVIF image.',
+          )
+      } catch {
+        setError('Could not process the image. Try another file or browser.')
       }
     })
   }
