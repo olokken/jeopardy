@@ -40,8 +40,12 @@ export function getRows({ rowCount }: Game) {
   return Array.from({ length: rowCount }, (_, row) => row)
 }
 
-export function findQuestion({ categories }: Game, { categoryId, row }: Cell) {
-  return categories.find(({ id }) => id === categoryId)?.questions[row] ?? null
+export function findCategory({ categories }: Game, categoryId: string) {
+  return categories.find(({ id }) => id === categoryId)
+}
+
+export function findQuestion(game: Game, { categoryId, row }: Cell) {
+  return findCategory(game, categoryId)?.questions[row] ?? null
 }
 
 export function countQuestions({ categories }: Game) {

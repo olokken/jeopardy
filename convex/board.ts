@@ -10,7 +10,7 @@ type Question = Category['questions'][number]
 const categoryArgs = { ...gameArgs, categoryId: v.string() }
 const cellArgs = { ...categoryArgs, row: v.number() }
 
-function getRowCount(categories: Category[]) {
+export function getRowCount(categories: Category[]) {
   return categories[0]?.questions.length ?? 0
 }
 

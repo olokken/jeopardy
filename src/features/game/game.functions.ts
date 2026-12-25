@@ -91,21 +91,21 @@ export const addTeam = createServerFn({ method: 'POST' })
   .validator(gameSchema)
   .handler(
     async ({ data }) =>
-      await convex.mutation(api.teams.add, { ...data, serverKey: env.SERVER_KEY }),
+      await convex.mutation(api.teams.addTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const renameTeam = createServerFn({ method: 'POST' })
   .validator(teamSchema.extend({ name: nameSchema }))
   .handler(
     async ({ data }) =>
-      await convex.mutation(api.teams.rename, { ...data, serverKey: env.SERVER_KEY }),
+      await convex.mutation(api.teams.renameTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const deleteTeam = createServerFn({ method: 'POST' })
   .validator(teamSchema)
   .handler(
     async ({ data }) =>
-      await convex.mutation(api.teams.remove, { ...data, serverKey: env.SERVER_KEY }),
+      await convex.mutation(api.teams.deleteTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const changeScore = createServerFn({ method: 'POST' })

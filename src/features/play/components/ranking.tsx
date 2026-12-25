@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Game } from '@/features/game/game'
@@ -21,16 +20,9 @@ export function Ranking({ game, onClose }: { game: Game; onClose: () => void }) 
           </li>
         ))}
       </ol>
-      <div className="flex justify-center gap-2">
-        <Button size="lg" onClick={onClose}>
-          Back to board
-        </Button>
-        <Button asChild size="lg" variant="outline">
-          <Link to="/games/$code" params={{ code: game.code }}>
-            Edit game
-          </Link>
-        </Button>
-      </div>
+      <Button size="lg" onClick={onClose} className="self-center">
+        Back to board
+      </Button>
     </section>
   )
 }

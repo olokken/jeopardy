@@ -25,8 +25,8 @@ export function TeamEditor({ game, save }: { game: Game; save: Save }) {
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
                 isValid={(value) => nameSchema.safeParse(value).success}
-                onSave={(value) =>
-                  save(() => renameTeam({ data: { code, teamId: id, name: value } }))
+                onSave={(value, onSettled) =>
+                  save(() => renameTeam({ data: { code, teamId: id, name: value } }), { onSettled })
                 }
               />
               <ConfirmButton

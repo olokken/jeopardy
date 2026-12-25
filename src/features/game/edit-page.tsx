@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from './components/confirm-button'
 import { EditBoard } from './components/edit-board'
+import { GameLoadError } from './components/game-load-error'
 import { GameNotFound } from './components/game-not-found'
 import { QuestionDialog } from './components/question-dialog'
 import { SaveError } from './components/save-error'
@@ -16,14 +17,16 @@ export const Route = createFileRoute('/games/$code')({
   loader: ({ params }) => loadGame(params.code),
   component: EditPage,
   notFoundComponent: GameNotFound,
+  errorComponent: GameLoadError,
 })
 
 function EditPage() {
   const game = Route.useLoaderData()
-  const { save, hasFailed } = useSave()
+  const { save, isSaving, hasFailed } = useSave()
   const [openCell, setOpenCell] = useState<Cell>()
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
+  const cellCount = categories.length * rowCount
 
   return (
     <main className="mx-auto flex min-h-svh max-w-7xl flex-col gap-8 p-6">
@@ -40,7 +43,7 @@ function EditPage() {
         </div>
         <div className="flex items-center gap-3">
           <p className="text-sm text-muted-foreground">
-            {`${questionCount} of ${categories.length * rowCount} questions written`}
+            {`${cellCount - questionCount} of ${cellCount} questions left to write`}
           </p>
           <ConfirmButton
             variant="outline"
@@ -66,7 +69,7 @@ function EditPage() {
         </div>
       </header>
       {hasFailed && <SaveError />}
-      <EditBoard game={game} save={save} onOpenCell={setOpenCell} />
+      <EditBoard game={game} save={save} isSaving={isSaving} onOpenCell={setOpenCell} />
       <TeamEditor game={game} save={save} />
       {openCell && (
         <QuestionDialog game={game} cell={openCell} onClose={() => setOpenCell(undefined)} />

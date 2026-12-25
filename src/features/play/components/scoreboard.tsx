@@ -44,8 +44,10 @@ export function Scoreboard({ game, openPoints }: { game: Game; openPoints: numbe
                     label={`Score for ${name}`}
                     value={String(score)}
                     isValid={isScore}
-                    onSave={(value) =>
-                      save(() => setScore({ data: { code, teamId: id, score: Number(value) } }))
+                    onSave={(value, onSettled) =>
+                      save(() => setScore({ data: { code, teamId: id, score: Number(value) } }), {
+                        onSettled,
+                      })
                     }
                     className="border-transparent text-center text-2xl font-semibold tabular-nums md:text-2xl"
                   />

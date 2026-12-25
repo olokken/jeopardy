@@ -18,7 +18,9 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
   const [isAnswerShown, setIsAnswerShown] = useState(false)
 
   function handleUsedChange() {
-    save(() => setQuestionUsed({ data: { code, ...cell, isUsed: !question.isUsed } }), onClose)
+    save(() => setQuestionUsed({ data: { code, ...cell, isUsed: !question.isUsed } }), {
+      onSaved: onClose,
+    })
   }
 
   return (
@@ -36,7 +38,7 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
       </div>
       {hasFailed && <SaveError />}
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="lg" variant="outline" onClick={onClose}>
+        <Button size="lg" variant="outline" disabled={isSaving} onClick={onClose}>
           Back to board
         </Button>
         {!isAnswerShown && (

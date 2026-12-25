@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
 import { mutation, query } from './_generated/server'
 import { checkServerKey, findGame, gameArgs, requireGame, serverArgs } from './access'
+import { getRowCount } from './board'
 import { gameFields } from './schema'
 
 // Leaves out characters that are easy to confuse when read aloud or typed: 0/O and 1/I/L.
@@ -50,7 +51,7 @@ export const get = query({
     if (!game) return null
 
     const { categories, teams } = game
-    return { code, categories, teams, rowCount: categories[0]?.questions.length ?? 0 }
+    return { code, categories, teams, rowCount: getRowCount(categories) }
   },
 })
 

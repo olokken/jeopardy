@@ -1,25 +1,23 @@
-import type { ComponentProps, FocusEvent, KeyboardEvent } from 'react'
+import { useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Input } from '@/components/ui/input'
 
-interface EditableValueProps extends Pick<
-  ComponentProps<'input'>,
-  'className' | 'maxLength' | 'inputMode'
-> {
+interface EditableValueProps extends Pick<ComponentProps<'input'>, 'className' | 'maxLength'> {
   label: string
   value: string
   isValid: (value: string) => boolean
-  onSave: (value: string) => void
+  onSave: (value: string, onSettled: () => void) => void
 }
 
 export function EditableValue({ label, value, isValid, onSave, ...props }: EditableValueProps) {
-  function handleBlur({ currentTarget }: FocusEvent<HTMLInputElement>) {
-    const newValue = currentTarget.value.trim()
-    if (newValue === value) return
-    if (!isValid(newValue)) {
-      currentTarget.value = value
+  const [draft, setDraft] = useState<string | null>(null)
+
+  function handleBlur() {
+    const newValue = draft?.trim() ?? value
+    if (newValue === value || !isValid(newValue)) {
+      setDraft(null)
       return
     }
-    onSave(newValue)
+    onSave(newValue, () => setDraft((current) => (current === draft ? null : current)))
   }
 
   function handleKeyDown({ key, currentTarget }: KeyboardEvent<HTMLInputElement>) {
@@ -28,10 +26,10 @@ export function EditableValue({ label, value, isValid, onSave, ...props }: Edita
 
   return (
     <Input
-      key={value}
       aria-label={label}
-      defaultValue={value}
+      value={draft ?? value}
       autoComplete="off"
+      onChange={({ currentTarget }) => setDraft(currentTarget.value)}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
       {...props}

@@ -11,10 +11,11 @@ import { EditableValue } from './editable-value'
 interface EditBoardProps {
   game: Game
   save: Save
+  isSaving: boolean
   onOpenCell: (cell: Cell) => void
 }
 
-export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
+export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) {
   const { code, categories, rowCount } = game
 
   return (
@@ -32,8 +33,10 @@ export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
                 isValid={(value) => nameSchema.safeParse(value).success}
-                onSave={(value) =>
-                  save(() => renameCategory({ data: { code, categoryId: id, name: value } }))
+                onSave={(value, onSettled) =>
+                  save(() => renameCategory({ data: { code, categoryId: id, name: value } }), {
+                    onSettled,
+                  })
                 }
                 className="font-medium"
               />
@@ -60,7 +63,7 @@ export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
                   variant="ghost"
                   size="icon"
                   aria-label={`Delete row ${getPoints(row)}`}
-                  disabled={rowCount <= ROW_LIMITS.min}
+                  disabled={isSaving || rowCount <= ROW_LIMITS.min}
                   title={`Delete the ${getPoints(row)} row?`}
                   description="This also deletes the questions in the row. The rows below move up and are worth 100 less."
                   action="Delete row"

@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { findQuestion, getPoints, type Cell, type Game } from '../game'
+import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
 import { clearQuestion, saveQuestion } from '../game.functions'
 import { useSave } from '../use-save'
 import { SaveError } from './save-error'
@@ -26,7 +26,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
   const { save, isSaving, hasFailed } = useSave()
   const [error, setError] = useState<string>()
   const question = findQuestion(game, cell)
-  const category = game.categories.find(({ id }) => id === cell.categoryId)
+  const category = findCategory(game, cell.categoryId)
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -34,15 +34,21 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
     setError(text.error?.issues[0]?.message)
     if (!text.success) return
 
-    save(() => saveQuestion({ data: { code: game.code, ...cell, ...text.data } }), onClose)
+    save(() => saveQuestion({ data: { code: game.code, ...cell, ...text.data } }), {
+      onSaved: onClose,
+    })
   }
 
   function handleClear() {
-    save(() => clearQuestion({ data: { code: game.code, ...cell } }), onClose)
+    save(() => clearQuestion({ data: { code: game.code, ...cell } }), { onSaved: onClose })
+  }
+
+  function handleOpenChange() {
+    if (!isSaving) onClose()
   }
 
   return (
-    <Dialog open onOpenChange={onClose}>
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>

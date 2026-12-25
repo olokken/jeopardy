@@ -13,7 +13,7 @@ function updateTeam(teams: Team[], teamId: string, update: (team: Team) => Team)
   return teams.map((team) => (team.id === teamId ? update(team) : team))
 }
 
-export const add = mutation({
+export const addTeam = mutation({
   args: gameArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -26,7 +26,7 @@ export const add = mutation({
   },
 })
 
-export const rename = mutation({
+export const renameTeam = mutation({
   args: { ...teamArgs, name: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -39,7 +39,7 @@ export const rename = mutation({
   },
 })
 
-export const remove = mutation({
+export const deleteTeam = mutation({
   args: teamArgs,
   returns: v.null(),
   handler: async (ctx, args) => {

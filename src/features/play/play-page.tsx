@@ -1,8 +1,15 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { GameLoadError } from '@/features/game/components/game-load-error'
 import { GameNotFound } from '@/features/game/components/game-not-found'
-import { countQuestions, findQuestion, getPoints, type Cell } from '@/features/game/game'
+import {
+  countQuestions,
+  findCategory,
+  findQuestion,
+  getPoints,
+  type Cell,
+} from '@/features/game/game'
 import { loadGame } from '@/features/game/load-game'
 import { FullScreenButton } from './components/full-screen-button'
 import { OpenQuestion } from './components/open-question'
@@ -14,6 +21,7 @@ export const Route = createFileRoute('/games/$code/play')({
   loader: ({ params }) => loadGame(params.code),
   component: PlayPage,
   notFoundComponent: GameNotFound,
+  errorComponent: GameLoadError,
 })
 
 function PlayPage() {
@@ -21,6 +29,11 @@ function PlayPage() {
   const [openCell, setOpenCell] = useState<Cell | null>(null)
   const [hasEnded, setHasEnded] = useState(false)
   const openQuestion = openCell && findQuestion(game, openCell)
+
+  function handleEnd() {
+    setOpenCell(null)
+    setHasEnded(true)
+  }
 
   if (countQuestions(game) === 0) {
     return (
@@ -49,7 +62,7 @@ function PlayPage() {
         <OpenQuestion
           code={game.code}
           cell={openCell}
-          categoryName={game.categories.find(({ id }) => id === openCell.categoryId)?.name ?? ''}
+          categoryName={findCategory(game, openCell.categoryId)?.name ?? ''}
           question={openQuestion}
           onClose={() => setOpenCell(null)}
         />
@@ -62,7 +75,7 @@ function PlayPage() {
       />
       <div className="flex justify-end gap-2">
         <FullScreenButton />
-        <Button variant="ghost" onClick={() => setHasEnded(true)}>
+        <Button variant="ghost" onClick={handleEnd}>
           End game
         </Button>
       </div>

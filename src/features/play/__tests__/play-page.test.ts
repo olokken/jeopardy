@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createDeferred } from '@/features/game/__tests__/create-deferred'
 import { renderPath } from '@/features/game/__tests__/render-path'
 import type { Game } from '@/features/game/game'
 import { changeScore, getGame, setQuestionUsed, setScore } from '@/features/game/game.functions'
@@ -150,4 +151,74 @@ it('says so when there is nothing to play yet', async () => {
   await renderPath('/games/ABC234/play')
 
   expect(screen.getByText('This board has no questions yet')).toBeTruthy()
+})
+
+it('stays on the question until it is marked, then shows it as used', async () => {
+  const saving = createDeferred<null>()
+  const reloading = createDeferred<Game>()
+  vi.mocked(setQuestionUsed).mockReturnValue(saving.promise)
+  const user = await openNorway()
+  vi.mocked(getGame).mockReturnValue(reloading.promise)
+
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await user.click(screen.getByRole('button', { name: 'Back to board' }))
+  saving.resolve(null)
+  expect(await screen.findByText('Capital of Norway?')).toBeTruthy()
+
+  const usedCategories = game.categories.map((category) => ({
+    ...category,
+    questions: category.questions.map((question) => question && { ...question, isUsed: true }),
+  }))
+  reloading.resolve({ ...game, categories: usedCategories })
+  expect(await screen.findByRole('button', { name: 'Geography for 300, used' })).toBeTruthy()
+})
+
+it('stays on the question and says so when marking it fails', async () => {
+  vi.mocked(setQuestionUsed).mockRejectedValue(new Error('offline'))
+  const user = await openNorway()
+
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+
+  expect(screen.getByRole('alert').textContent).toContain('Could not save')
+  expect(screen.getByText('Capital of Norway?')).toBeTruthy()
+})
+
+it('shows the saved score again when a typed score cannot be saved', async () => {
+  const user = userEvent.setup()
+  vi.mocked(setScore).mockRejectedValue(new Error('offline'))
+  await renderPath('/games/ABC234/play')
+  const score = screen.getByLabelText<HTMLInputElement>('Score for Red')
+
+  await user.clear(score)
+  await user.type(score, '900{Enter}')
+
+  expect(screen.getByRole('alert').textContent).toContain('Could not save')
+  expect(score.value).toBe('100')
+})
+
+it('does not interrupt typing a score when another change is saved', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(changeScore).mockReturnValue(saving.promise)
+  const user = await openNorway()
+  await user.click(screen.getByRole('button', { name: 'Give Red 300' }))
+  await user.clear(screen.getByLabelText('Score for Red'))
+  await user.type(screen.getByLabelText('Score for Red'), '75')
+
+  const teams = game.teams.map((team) => ({ ...team, score: team.score + 300 }))
+  vi.mocked(getGame).mockResolvedValue({ ...game, teams })
+  saving.resolve(null)
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('Score for Blue').value).toBe('700'),
+  )
+
+  expect(screen.getByLabelText<HTMLInputElement>('Score for Red').value).toBe('75')
+})
+
+it('returns from the final scores to the board, even if a question was open', async () => {
+  const user = await openNorway()
+
+  await user.click(screen.getByRole('button', { name: 'End game' }))
+  await user.click(screen.getByRole('button', { name: 'Back to board' }))
+
+  expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
 })

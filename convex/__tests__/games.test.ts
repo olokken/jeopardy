@@ -114,7 +114,7 @@ it('refuses blank or overlong text and cells outside the board', async () => {
     t.mutation(api.board.renameCategory, { ...game, categoryId, name: '' }),
   ).rejects.toThrow()
   await expect(
-    t.mutation(api.teams.rename, { ...game, teamId, name: 'a'.repeat(41) }),
+    t.mutation(api.teams.renameTeam, { ...game, teamId, name: 'a'.repeat(41) }),
   ).rejects.toThrow()
 })
 
@@ -163,15 +163,15 @@ it('adds, renames, and deletes categories, keeping between one and six', async (
 
 it('adds, renames, and deletes teams, keeping between two and six', async () => {
   const { t, game, getGame, getTeamId } = await startGame()
-  for (let count = 2; count < 6; count++) await t.mutation(api.teams.add, game)
-  await expect(t.mutation(api.teams.add, game)).rejects.toThrow()
+  for (let count = 2; count < 6; count++) await t.mutation(api.teams.addTeam, game)
+  await expect(t.mutation(api.teams.addTeam, game)).rejects.toThrow()
 
   const teamId = await getTeamId(5)
-  await t.mutation(api.teams.rename, { ...game, teamId, name: ' Oslo ' })
+  await t.mutation(api.teams.renameTeam, { ...game, teamId, name: ' Oslo ' })
   for (let count = 6; count > 2; count--) {
-    await t.mutation(api.teams.remove, { ...game, teamId: await getTeamId(0) })
+    await t.mutation(api.teams.deleteTeam, { ...game, teamId: await getTeamId(0) })
   }
-  await expect(t.mutation(api.teams.remove, { ...game, teamId })).rejects.toThrow()
+  await expect(t.mutation(api.teams.deleteTeam, { ...game, teamId })).rejects.toThrow()
   expect((await getGame()).teams).toMatchObject([{ name: 'Team 5' }, { name: 'Oslo' }])
 })
 
@@ -212,7 +212,7 @@ it('resets scores and used questions but keeps questions and team names', async 
   const teamId = await getTeamId(0)
   await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
   await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })
-  await t.mutation(api.teams.rename, { ...game, teamId, name: 'Oslo' })
+  await t.mutation(api.teams.renameTeam, { ...game, teamId, name: 'Oslo' })
   await t.mutation(api.teams.setScore, { ...game, teamId, score: 700 })
 
   await t.mutation(api.games.reset, game)
