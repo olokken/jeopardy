@@ -84,7 +84,10 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
             />
           )}
           {isAnswerShown && (
-            <p ref={answer} className="border-t pt-8 text-muted-foreground">
+            <p
+              ref={answer}
+              className="border-t pt-8 text-[1.75em] font-bold text-blue-700 dark:text-blue-300"
+            >
               {question.answer}
             </p>
           )}
