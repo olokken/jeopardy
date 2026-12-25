@@ -7,8 +7,8 @@ import {
   DialogClose,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import type { Cell } from '../game'
-import { loadQuestionImage } from '../load-question-image'
+import type { Cell, ImageSize } from '../game'
+import { discardQuestionImage, loadQuestionImage } from '../load-question-image'
 
 interface QuestionImageProps {
   code: string
@@ -16,17 +16,20 @@ interface QuestionImageProps {
   enlarge?: boolean
   onLoad?: () => void
   revision: string | undefined
-  local?: Blob | null | undefined
+  size: ImageSize | undefined
+  local?: { file: File; size: ImageSize } | undefined
 }
 
 export function QuestionImage({
   code,
   cell: { categoryId, row },
   revision,
+  size,
   local,
   enlarge,
   onLoad,
 }: QuestionImageProps) {
+  const [loadedUrl, setLoadedUrl] = useState<string>()
   const [url, setUrl] = useState<string>()
   const [stale, setStale] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -36,15 +39,17 @@ export function QuestionImage({
     let source: string | undefined
     startTransition(async () => {
       try {
-        const image = await (local ??
-          (revision && loadQuestionImage(code, { categoryId, row }, revision)))
+        const result = await (local
+          ? { success: true as const, data: local.file }
+          : revision && loadQuestionImage(code, { categoryId, row }, revision))
         if (!active) return
-        if (!image) {
-          setStale(true)
+        if (!result || !result.success) {
+          setStale(!!result && result.error === 'stale')
+          setFailed(true)
           return
         }
         setStale(false)
-        source = URL.createObjectURL(image)
+        source = URL.createObjectURL(result.data)
         setUrl(source)
         setFailed(false)
       } catch {
@@ -83,31 +88,48 @@ export function QuestionImage({
         </Button>
       </div>
     )
-  if (!url)
-    return (
-      <span role="status" className="text-sm">
-        Loading image…
-      </span>
-    )
-  if (!enlarge)
-    return (
-      <img
-        className="mx-auto max-h-48 object-contain"
-        src={url}
-        alt="Question image"
-        onError={() => setFailed(true)}
-      />
-    )
-  return (
-    <Dialog>
-      <DialogTrigger className="mx-auto cursor-zoom-in" aria-label="Enlarge image">
+  const { width, height } = local?.size ?? size ?? { width: 4, height: 3 }
+  const ready = !!url && loadedUrl === url
+  const maxHeight = enlarge ? '55svh' : '12rem'
+  const frame = (
+    <span
+      role={ready ? undefined : 'status'}
+      aria-label={ready ? undefined : 'Loading image'}
+      className="relative mx-auto block max-w-full"
+      style={{
+        aspectRatio: `${width} / ${height}`,
+        width: `calc(${maxHeight} * ${width / height})`,
+      }}
+    >
+      {!ready && (
+        <span className="absolute inset-0 rounded-md bg-muted motion-safe:animate-pulse" />
+      )}
+      {url && (
         <img
-          className="max-h-[55svh] max-w-full object-contain"
+          className={`absolute inset-0 size-full object-contain motion-safe:transition-opacity motion-safe:duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
           src={url}
           alt="Question image"
-          onLoad={onLoad}
-          onError={() => setFailed(true)}
+          onLoad={() => {
+            setLoadedUrl(url)
+            onLoad?.()
+          }}
+          onError={() => {
+            if (revision && !local) discardQuestionImage(revision)
+            setFailed(true)
+          }}
         />
+      )}
+    </span>
+  )
+  if (!enlarge) return frame
+  return (
+    <Dialog>
+      <DialogTrigger
+        disabled={!url}
+        className="mx-auto max-w-full cursor-zoom-in"
+        aria-label="Enlarge image"
+      >
+        {frame}
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}

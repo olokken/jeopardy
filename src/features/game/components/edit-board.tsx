@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { getPoints, getRows, type Category, type Cell, type Game } from '../game'
 import { addCategory, addRow, deleteCategory, deleteRow, renameCategory } from '../game.functions'
 import type { Save } from '../use-save'
+import { QuestionButton } from './question-button'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
@@ -75,6 +76,7 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
               </div>
               {categories.map((category) => (
                 <EditCell
+                  code={code}
                   key={category.id}
                   category={category}
                   row={row}
@@ -106,12 +108,13 @@ export function EditBoard({ game, save, isSaving, onOpenCell }: EditBoardProps) 
 }
 
 interface EditCellProps {
+  code: string
   category: Category
   row: number
   onOpen: () => void
 }
 
-function EditCell({ category, row, onOpen }: EditCellProps) {
+function EditCell({ code, category, row, onOpen }: EditCellProps) {
   const question = category.questions[row]
   const label = `${category.name} for ${getPoints(row)}`
 
@@ -129,7 +132,10 @@ function EditCell({ category, row, onOpen }: EditCellProps) {
   }
 
   return (
-    <Button
+    <QuestionButton
+      code={code}
+      cell={{ categoryId: category.id, row }}
+      revision={question.imageRevision}
       variant="outline"
       aria-label={question.imageRevision ? `${label}, image` : label}
       onClick={onOpen}
@@ -138,6 +144,6 @@ function EditCell({ category, row, onOpen }: EditCellProps) {
       {question.imageRevision && <span className="text-xs text-muted-foreground">Image</span>}
       <span className="line-clamp-4">{question.question}</span>
       <span className="line-clamp-3 font-normal text-muted-foreground">{question.answer}</span>
-    </Button>
+    </QuestionButton>
   )
 }

@@ -48,6 +48,7 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
             <QuestionImage
               key={question.imageRevision}
               revision={question.imageRevision}
+              size={question.imageSize}
               code={code}
               cell={cell}
               enlarge

@@ -363,3 +363,46 @@ it('previews the original before encoding completes and uploads the song with th
     '0123456789abcdefghijkl',
   )
 })
+
+it('warms the saved editor image on focus and reuses it when reopened', async () => {
+  const user = userEvent.setup()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [
+          {
+            question: '',
+            answer: 'Grieg',
+            imageRevision: 'editor',
+            imageSize: { width: 12, height: 16 },
+            isUsed: false,
+          },
+        ],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage).mockResolvedValueOnce(new Response('image'))
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:editor')
+  await renderPath('/games/ABC234')
+  const button = screen.getByRole('button', { name: 'Music for 100, image' })
+  vi.useFakeTimers()
+  try {
+    fireEvent.focus(button)
+    vi.advanceTimersByTime(149)
+    expect(getQuestionImage).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(getQuestionImage).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+  await user.click(button)
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(screen.getByRole('status', { name: 'Loading image' }).style.aspectRatio).toBe('12 / 16')
+  await user.keyboard('{Escape}')
+  await user.click(button)
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(getQuestionImage).toHaveBeenCalledTimes(1)
+})

@@ -18,6 +18,7 @@ it.each(['webp', 'avif'] as const)(
     const file = new File([new Uint8Array(pixels)], 'question', { type: 'image/' + format })
     expect(await readQuestionImage(file)).toEqual({
       type: file.type,
+      size: { width: 10, height: 12 },
       bytes: await file.arrayBuffer(),
     })
   },

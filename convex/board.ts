@@ -1,4 +1,4 @@
-import { songValidator } from './schema'
+import { imageSizeValidator, songValidator } from './schema'
 import { isStaticImage } from './image'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
@@ -148,6 +148,7 @@ function findQuestion(
 }
 
 const imageValidator = v.object({
+  size: imageSizeValidator,
   type: v.union(v.literal('image/webp'), v.literal('image/avif')),
   bytes: v.bytes(),
 })
@@ -181,6 +182,7 @@ export const saveQuestion = mutation({
     const { image } = args
     const hasImage = willHaveImage(!!current?.imageId, image)
     const { question, answer, song } = questionSchema.parse({ ...args, hasImage })
+    const imageSize = image?.size ?? current?.imageSize
     let imageId = current?.imageId
     if (image !== undefined) {
       if (image && !isStaticImage(image.type, image.bytes)) throw new Error('Invalid image')
@@ -196,6 +198,7 @@ export const saveQuestion = mutation({
         ...(song && { song }),
         ...(imageId && {
           imageId,
+          ...(imageSize && { imageSize }),
           imageRevision:
             !image && current?.imageRevision ? current.imageRevision : crypto.randomUUID(),
         }),

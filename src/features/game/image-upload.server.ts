@@ -18,5 +18,5 @@ export async function readQuestionImage(file: File) {
   )
     throw new Error('Invalid question image dimensions')
   await image.raw().toBuffer()
-  return { type, bytes }
+  return { type, bytes, size: { width: metadata.width, height: metadata.height } }
 }

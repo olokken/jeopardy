@@ -1,9 +1,10 @@
 import { IMAGE_MAX_SIDE, IMAGE_MAX_BYTES, isStaticImage } from '../../../convex/image'
+import type { ImageSize } from './game'
 import type { Result } from '@/lib/result'
 
 export async function prepareImage(
   file: File,
-  onDecoded?: () => void,
+  onDecoded?: (size: ImageSize) => void,
 ): Promise<Result<Blob, 'tooLarge' | 'unsupported' | 'encodingFailed'>> {
   if (file.size > IMAGE_MAX_BYTES) return { success: false, error: 'tooLarge' }
   if (!isStaticImage(file.type, await file.arrayBuffer()))
@@ -18,7 +19,7 @@ export async function prepareImage(
   }
   try {
     if (typeof OffscreenCanvas !== 'function') return { success: false, error: 'encodingFailed' }
-    onDecoded?.()
+    onDecoded?.({ width: bitmap.width, height: bitmap.height })
     const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height))
     const canvas = new OffscreenCanvas(
       Math.max(1, Math.round(bitmap.width * scale)),

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Resvg } from '@resvg/resvg-js'
 import jsQR from 'jsqr'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { fireEvent, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDeferred } from '@/features/game/__tests__/create-deferred'
@@ -233,14 +233,22 @@ it('returns from the final scores to the board, even if a question was open', as
   expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
 })
 
-function mockImageGame() {
+function mockImageGame(revision = 'revision-1') {
   vi.mocked(getGame).mockResolvedValue({
     ...game,
     categories: [
       {
         id: 'map',
         name: 'Map',
-        questions: [{ question: '', answer: 'Oslo', imageRevision: 'revision-1', isUsed: false }],
+        questions: [
+          {
+            question: '',
+            answer: 'Oslo',
+            imageRevision: revision,
+            imageSize: { width: 600, height: 400 },
+            isUsed: false,
+          },
+        ],
       },
     ],
   })
@@ -261,7 +269,7 @@ it('asks to reload instead of showing a different image when the row has shifted
 
 it('loads only on open, retries, enlarges and keeps the image on answer reveal', async () => {
   const user = userEvent.setup()
-  mockImageGame()
+  mockImageGame('retry')
   vi.mocked(getQuestionImage)
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValue(new Response('image'))
@@ -315,3 +323,49 @@ it.each(['http://localhost:3000', 'https://board.example.org'])(
     expect(screen.queryByText(/Play from/)).toBeNull()
   },
 )
+
+it('preloads only after sustained hover and keeps a sized skeleton until the image loads', async () => {
+  mockImageGame('hover')
+  const request = createDeferred<Response>()
+  vi.mocked(getQuestionImage).mockReturnValueOnce(request.promise)
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:hover')
+  await renderPath('/games/ABC234/play')
+  const button = screen.getByRole('button', { name: 'Map for 100' })
+  vi.useFakeTimers()
+  try {
+    fireEvent.pointerEnter(button)
+    vi.advanceTimersByTime(149)
+    fireEvent.pointerLeave(button)
+    vi.advanceTimersByTime(150)
+    expect(getQuestionImage).not.toHaveBeenCalled()
+    fireEvent.pointerEnter(button)
+    vi.advanceTimersByTime(150)
+    expect(getQuestionImage).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+  fireEvent.click(button)
+  const skeleton = await screen.findByRole('status', { name: 'Loading image' })
+  expect(skeleton.style.aspectRatio).toBe('600 / 400')
+  request.resolve(new Response('image'))
+  const img = await screen.findByAltText('Question image')
+  expect(getQuestionImage).toHaveBeenCalledTimes(1)
+  expect(skeleton.isConnected).toBe(true)
+  fireEvent.load(img)
+  expect(screen.queryByRole('status', { name: 'Loading image' })).toBeNull()
+})
+
+it('starts on touch and recovers from an unsuccessful preload', async () => {
+  mockImageGame('touch')
+  vi.mocked(getQuestionImage)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(new Response('image'))
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:touch')
+  await renderPath('/games/ABC234/play')
+  const button = screen.getByRole('button', { name: 'Map for 100' })
+  fireEvent.pointerDown(button, { pointerType: 'touch' })
+  expect(getQuestionImage).toHaveBeenCalledTimes(1)
+  fireEvent.click(button)
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(getQuestionImage).toHaveBeenCalledTimes(2)
+})

@@ -222,12 +222,14 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
 
-const image = {
+const imageBytes = {
   type: 'image/webp' as const,
   bytes: Uint8Array.from(atob('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'), (c) =>
     c.charCodeAt(0),
   ).buffer,
 }
+
+const image = { ...imageBytes, size: { width: 1, height: 1 } }
 
 it('saves an image alone and only reads it through its game and cell', async () => {
   const { t, game, getGame, getCategoryId } = await startGame()
@@ -236,7 +238,7 @@ it('saves an image alone and only reads it through its game and cell', async () 
   const revision = (await getGame()).categories[0]?.questions[0]?.imageRevision
   if (!revision) throw new Error('Missing revision')
   const request = { ...cell, revision }
-  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
+  expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
   await expect(t.mutation(api.board.getImage, { ...request, serverKey: 'wrong' })).rejects.toThrow(
     'server key',
   )
@@ -244,10 +246,11 @@ it('saves an image alone and only reads it through its game and cell', async () 
     'No game',
   )
   await t.mutation(api.board.saveQuestion, { ...cell, question: '', answer: 'Bergen' })
+  expect((await getGame()).categories[0]?.questions[0]?.imageSize).toEqual(image.size)
   await expect(
     t.mutation(api.board.saveQuestion, { ...cell, question: ' ', answer: 'Bergen', image: null }),
   ).rejects.toThrow()
-  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
+  expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
 })
 
 it.each(['replace', 'remove', 'clear', 'row', 'category'])(
@@ -284,7 +287,7 @@ it('rejects a disguised GIF without replacing the question', async () => {
       image: { ...image, bytes: new TextEncoder().encode('GIF89a').buffer },
     }),
   ).rejects.toThrow()
-  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
+  expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
 })
 
 it('saves a song without timestamps and lets the host remove it without deleting the question', async () => {

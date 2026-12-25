@@ -3,8 +3,14 @@ import type { questionFieldsSchema } from '../../../convex/rules'
 
 export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 
+export interface ImageSize {
+  width: number
+  height: number
+}
+
 export type Question = z.infer<typeof questionFieldsSchema> & {
   isUsed: boolean
+  imageSize?: ImageSize
   imageRevision?: string
 }
 

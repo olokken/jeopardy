@@ -13,7 +13,14 @@ import { getSpotifyTrackUrl } from '../spotify'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
+import {
+  findCategory,
+  findQuestion,
+  getPoints,
+  type Cell,
+  type Game,
+  type ImageSize,
+} from '../game'
 import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
 import { useSave } from '../use-save'
 import { prepareImage } from '../question-image'
@@ -33,10 +40,10 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
   const category = findCategory(game, cell.categoryId)
 
   const [hasSong, setHasSong] = useState(Boolean(question?.song))
-  const [preview, setPreview] = useState<File>()
+  const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
   const [image, setImage] = useState<Blob | null>()
   const [isPreparing, startPreparing] = useTransition()
-  const revision = question?.imageRevision
+  const { imageRevision: revision, imageSize } = question ?? {}
   const hasImage = willHaveImage(!!revision, image)
   const busy = isSaving || isPreparing
 
@@ -44,7 +51,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
     if (!file || busy) return
     setError(undefined)
     startPreparing(async () => {
-      const result = await prepareImage(file, () => setPreview(file))
+      const result = await prepareImage(file, (size) => setPreview({ file, size }))
       if (result.success) {
         setImage(result.data)
         return
@@ -154,6 +161,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
                 code={game.code}
                 cell={cell}
                 local={preview}
+                size={imageSize}
               />
             )}
             <div className="flex items-center gap-2 rounded-md border border-dashed p-3">
