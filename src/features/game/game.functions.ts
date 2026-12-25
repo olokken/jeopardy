@@ -1,7 +1,9 @@
+import { readQuestionImage } from './image-upload.server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { IMAGE_MAX_BYTES } from '../../../convex/image'
 import { api } from '../../../convex/_generated/api'
-import { nameSchema, questionSchema, scoreSchema } from '../../../convex/rules'
+import { nameSchema, questionFieldsSchema, scoreSchema } from '../../../convex/rules'
 import { env } from '@/env/server'
 import { convex } from '@/lib/convex.server'
 import { gameCodeSchema, type Game } from './game'
@@ -21,7 +23,19 @@ export const getGame = createServerFn({ method: 'GET' })
     const code = gameCodeSchema.safeParse(data.code)
     if (!code.success) return null
 
-    return await convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: code.data })
+    const game = await convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: code.data })
+    if (!game) return null
+    return {
+      ...game,
+      categories: game.categories.map((category) => ({
+        ...category,
+        questions: category.questions.map((question) => {
+          if (!question) return null
+          const { imageId: _imageId, ...fields } = question
+          return fields
+        }),
+      })),
+    }
   })
 
 export const resetGame = createServerFn({ method: 'POST' })
@@ -66,12 +80,46 @@ export const deleteRow = createServerFn({ method: 'POST' })
       await convex.mutation(api.board.deleteRow, { ...data, serverKey: env.SERVER_KEY }),
   )
 
+export const getQuestionImage = createServerFn({ method: 'POST' })
+  .validator(cellSchema.extend({ revision: z.string() }))
+  .handler(async ({ data }) => {
+    const image = await convex.mutation(api.board.getImage, { ...data, serverKey: env.SERVER_KEY })
+    if (!image) return new Response(null, { status: 409 })
+    return new Response(image.bytes, {
+      headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
+    })
+  })
+
+const questionInputSchema = cellSchema.extend(questionFieldsSchema.shape)
+
 export const saveQuestion = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend(questionSchema.shape))
+  .validator(questionInputSchema.extend({ image: z.null().optional() }))
   .handler(
-    async ({ data }) =>
-      await convex.mutation(api.board.saveQuestion, { ...data, serverKey: env.SERVER_KEY }),
+    async ({ data: { image, ...data } }) =>
+      await convex.mutation(api.board.saveQuestion, {
+        ...data,
+        ...(image === null ? { image } : {}),
+        serverKey: env.SERVER_KEY,
+      }),
   )
+
+export const uploadQuestion = createServerFn({ method: 'POST' })
+  .validator(z.instanceof(FormData))
+  .handler(async ({ data }) => {
+    const { image, trackId, ...fields } = questionInputSchema
+      .extend({
+        trackId: z.string().optional(),
+        row: z.coerce.number().int().min(0),
+        image: z.file().max(IMAGE_MAX_BYTES),
+      })
+      .parse(Object.fromEntries(data))
+    return await convex.mutation(api.board.saveQuestion, {
+      ...fields,
+      ...(trackId !== undefined && { song: { trackId } }),
+      serverKey: env.SERVER_KEY,
+      image: await readQuestionImage(image),
+    })
+  })
 
 export const clearQuestion = createServerFn({ method: 'POST' })
   .validator(cellSchema)

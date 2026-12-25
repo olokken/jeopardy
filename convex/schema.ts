@@ -10,10 +10,15 @@ export const songValidator = v.optional(
   }),
 )
 
+export const imageSizeValidator = v.object({ width: v.number(), height: v.number() })
+
 const question = v.object({
   song: songValidator,
   question: v.string(),
   answer: v.string(),
+  imageSize: v.optional(imageSizeValidator),
+  imageRevision: v.optional(v.string()),
+  imageId: v.optional(v.id('_storage')),
   isUsed: v.boolean(),
 })
 

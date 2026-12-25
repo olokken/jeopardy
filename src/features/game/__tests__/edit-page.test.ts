@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Game } from '../game'
@@ -7,9 +7,11 @@ import {
   deleteCategory,
   deleteRow,
   getGame,
+  getQuestionImage,
   renameTeam,
   resetGame,
   saveQuestion,
+  uploadQuestion,
 } from '../game.functions'
 import { createDeferred } from './create-deferred'
 import { renderPath } from './render-path'
@@ -44,6 +46,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 it('shows the code, categories, teams, and every question with its answer', async () => {
@@ -160,12 +164,19 @@ it('offers to play only when there is a question', async () => {
 
 it('deletes only one row when delete is clicked twice', async () => {
   const user = userEvent.setup()
-  vi.mocked(deleteRow).mockReturnValue(new Promise(() => {}))
+  const deleting = createDeferred<null>()
+  vi.mocked(deleteRow).mockReturnValue(deleting.promise)
   await renderPath('/games/ABC234')
 
   await user.dblClick(screen.getByRole('button', { name: 'Delete row 200' }))
 
   expect(deleteRow).toHaveBeenCalledTimes(1)
+  deleting.resolve(null)
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete row 200' }).disabled).toBe(
+      false,
+    ),
+  )
 })
 
 it('keeps the dialog open until its question is saved', async () => {
@@ -207,6 +218,93 @@ it('offers to try again when the game cannot be loaded', async () => {
   expect(await screen.findByRole('heading', { name: 'ABC234' })).toBeTruthy()
 })
 
+function stubImageProcessing() {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 10, height: 10, close: vi.fn() }))
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return { drawImage: vi.fn() }
+      }
+      async convertToBlob() {
+        return new Blob(['encoded'], { type: 'image/avif' })
+      }
+    },
+  )
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  return { create, revoke }
+}
+
+it('previews a local image and retries an image-only save without losing it', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  vi.mocked(uploadQuestion).mockRejectedValueOnce(new Error('offline'))
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  expect((await screen.findByAltText('Question image')).getAttribute('src')).toBe('blob:preview')
+  expect(uploadQuestion).not.toHaveBeenCalled()
+  await user.type(screen.getByLabelText('Answer'), 'Bergen')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByAltText('Question image')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  const data = vi.mocked(uploadQuestion).mock.calls[1]?.[0].data
+  expect(data?.get('answer')).toBe('Bergen')
+  expect(data?.get('question')).toBe('')
+  expect(data?.get('image')).toMatchObject({ type: 'image/avif', size: 7 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('indicates an image without fetching it and prevents removing the only clue', async () => {
+  const user = userEvent.setup()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [{ question: '', answer: 'Grieg', imageRevision: 'revision-1', isUsed: false }],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage).mockRejectedValue(new Error('offline'))
+  await renderPath('/games/ABC234')
+  expect(getQuestionImage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Music for 100, image' }))
+  await user.click(screen.getByRole('button', { name: 'Remove image' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('alert').textContent).toContain('Enter a question or add an image')
+  expect(saveQuestion).not.toHaveBeenCalled()
+})
+
+it('pastes a clue, replaces it by drop and discards both previews on cancel', async () => {
+  const user = userEvent.setup()
+  const { create, revoke } = stubImageProcessing()
+  create.mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second')
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  const dialog = screen.getByRole('dialog')
+  const file = new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' })
+  fireEvent.paste(screen.getByLabelText('Question'), { clipboardData: { files: [file] } })
+  expect((await screen.findByAltText('Question image')).getAttribute('src')).toBe('blob:first')
+  const replacement = new File([file], 'replacement.jpg', { type: file.type })
+  fireEvent.drop(dialog, { dataTransfer: { files: [replacement] } })
+  await waitFor(() =>
+    expect(screen.getByAltText('Question image').getAttribute('src')).toBe('blob:second'),
+  )
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(uploadQuestion).not.toHaveBeenCalled()
+  expect(saveQuestion).not.toHaveBeenCalled()
+  expect(revoke).toHaveBeenCalledWith('blob:first')
+  expect(revoke).toHaveBeenCalledWith('blob:second')
+})
+
 async function submitSong(link: string) {
   const user = userEvent.setup()
   await renderPath('/games/ABC234')
@@ -238,4 +336,73 @@ it('rejects a playlist link and keeps the song link available to correct', async
     screen.getByDisplayValue('https://open.spotify.com/playlist/0123456789abcdefghijkl'),
   ).toBeTruthy()
   expect(saveQuestion).not.toHaveBeenCalled()
+})
+
+it('previews the original before encoding completes and uploads the song with the image', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  const encoding = createDeferred<Blob>()
+  vi.spyOn(OffscreenCanvas.prototype, 'convertToBlob').mockReturnValue(encoding.promise)
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.click(screen.getByRole('button', { name: 'Add song' }))
+  await user.type(
+    screen.getByLabelText('Spotify track link'),
+    'https://open.spotify.com/track/0123456789abcdefghijkl',
+  )
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
+  encoding.resolve(new Blob(['encoded'], { type: 'image/webp' }))
+  await waitFor(() => expect(screen.queryByText('Preparing…')).toBeNull())
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(vi.mocked(uploadQuestion).mock.calls[0]?.[0].data.get('trackId')).toBe(
+    '0123456789abcdefghijkl',
+  )
+})
+
+it('warms the saved editor image on focus and reuses it when reopened', async () => {
+  const user = userEvent.setup()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [
+          {
+            question: '',
+            answer: 'Grieg',
+            imageRevision: 'editor',
+            imageSize: { width: 12, height: 16 },
+            isUsed: false,
+          },
+        ],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage).mockResolvedValueOnce(new Response('image'))
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:editor')
+  await renderPath('/games/ABC234')
+  const button = screen.getByRole('button', { name: 'Music for 100, image' })
+  vi.useFakeTimers()
+  try {
+    fireEvent.focus(button)
+    vi.advanceTimersByTime(149)
+    expect(getQuestionImage).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(getQuestionImage).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+  await user.click(button)
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(screen.getByRole('status', { name: 'Loading image' }).style.aspectRatio).toBe('12 / 16')
+  await user.keyboard('{Escape}')
+  await user.click(button)
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(getQuestionImage).toHaveBeenCalledTimes(1)
 })

@@ -13,8 +13,19 @@ const songSchema = z.object({
   trackId: z.string().regex(/^[a-zA-Z0-9]{22}$/, 'Enter a Spotify track link.'),
 })
 
-export const questionSchema = z.object({
+export const questionFieldsSchema = z.object({
   song: songSchema.exactOptional(),
-  question: z.string().trim().min(1, 'Enter a question.').max(TEXT_MAX_LENGTH),
+  question: z.string().trim().max(TEXT_MAX_LENGTH),
   answer: z.string().trim().min(1, 'Enter an answer.').max(TEXT_MAX_LENGTH),
 })
+
+export function willHaveImage(hasSavedImage: boolean, change: object | null | undefined) {
+  return change === undefined ? hasSavedImage : change !== null
+}
+
+export const questionSchema = questionFieldsSchema
+  .extend({ hasImage: z.boolean() })
+  .refine(
+    ({ question, hasImage }) => question.length > 0 || hasImage,
+    'Enter a question or add an image.',
+  )

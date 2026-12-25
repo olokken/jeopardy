@@ -1,5 +1,5 @@
-import { useState, type SubmitEvent } from 'react'
-import { questionSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
+import { useTransition, useState, type SubmitEvent } from 'react'
+import { willHaveImage, questionSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,13 +9,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { getSpotifyTrackUrl } from '../spotify'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
-import { clearQuestion, saveQuestion } from '../game.functions'
-import { getSpotifyTrackUrl } from '../spotify'
+import {
+  findCategory,
+  findQuestion,
+  getPoints,
+  type Cell,
+  type Game,
+  type ImageSize,
+} from '../game'
+import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
 import { useSave } from '../use-save'
+import { prepareImage } from '../question-image'
+import { QuestionImage } from './question-image'
 import { SaveError } from './save-error'
 
 interface QuestionDialogProps {
@@ -29,10 +38,37 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
   const [error, setError] = useState<string>()
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
+
   const [hasSong, setHasSong] = useState(Boolean(question?.song))
+  const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
+  const [image, setImage] = useState<Blob | null>()
+  const [isPreparing, startPreparing] = useTransition()
+  const { imageRevision: revision, imageSize } = question ?? {}
+  const hasImage = willHaveImage(!!revision, image)
+  const busy = isSaving || isPreparing
+
+  function selectImage(file: File | undefined) {
+    if (!file || busy) return
+    setError(undefined)
+    startPreparing(async () => {
+      const result = await prepareImage(file, (size) => setPreview({ file, size }))
+      if (result.success) {
+        setImage(result.data)
+        return
+      }
+      setPreview(preview)
+      const messages = {
+        tooLarge: 'Choose an image up to 20 MB.',
+        unsupported: 'Choose a static JPEG, PNG, WebP or AVIF image.',
+        encodingFailed: 'Could not process the image. Try another file or browser.',
+      }
+      setError(messages[result.error])
+    })
+  }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     const form = new FormData(event.currentTarget)
     const link = form.get('link')
     const trackId =
@@ -40,6 +76,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
         typeof link === 'string' ? link.trim() : '',
       )?.[1]
     const result = questionSchema.safeParse({
+      hasImage,
       question: form.get('question'),
       answer: form.get('answer'),
       ...(hasSong && {
@@ -52,9 +89,24 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
     }
     setError(undefined)
 
-    save(() => saveQuestion({ data: { code: game.code, ...cell, ...result.data } }), {
-      onSaved: onClose,
-    })
+    const { question, answer, song } = result.data
+    save(
+      () => {
+        const fields = { code: game.code, ...cell, question, answer }
+        if (!image)
+          return saveQuestion({
+            data: { ...fields, ...(song && { song }), ...(image === null ? { image } : {}) },
+          })
+        const data = new FormData()
+        for (const [key, value] of Object.entries(fields)) data.set(key, String(value))
+        if (song) data.set('trackId', song.trackId)
+        data.set('image', image, 'question')
+        return uploadQuestion({ data })
+      },
+      {
+        onSaved: onClose,
+      },
+    )
   }
 
   function handleClear() {
@@ -67,7 +119,21 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[95svh] overflow-y-auto sm:max-w-lg"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault()
+          selectImage(event.dataTransfer.files[0])
+        }}
+        onPaste={(event) => {
+          const file = event.clipboardData.files[0]
+          if (file) {
+            event.preventDefault()
+            selectImage(file)
+          }
+        }}
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>
@@ -82,16 +148,65 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             <Textarea
               id="question"
               name="question"
-              required
+              disabled={isSaving}
               maxLength={TEXT_MAX_LENGTH}
               defaultValue={question?.question}
             />
+          </div>
+          <div className="flex flex-col gap-2">
+            {(preview || hasImage) && (
+              <QuestionImage
+                key={revision}
+                revision={revision}
+                code={game.code}
+                cell={cell}
+                local={preview}
+                size={imageSize}
+              />
+            )}
+            <div className="flex items-center gap-2 rounded-md border border-dashed p-3">
+              <Button asChild variant="outline" size="sm">
+                <label className="relative cursor-pointer">
+                  {hasImage ? 'Replace image' : 'Add image'}
+                  <input
+                    className="absolute inset-0 w-full cursor-pointer opacity-0"
+                    type="file"
+                    disabled={busy}
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      selectImage(file)
+                    }}
+                  />
+                </label>
+              </Button>
+              {hasImage && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setPreview(undefined)
+                    setImage(null)
+                    setError(undefined)
+                  }}
+                >
+                  Remove image
+                </Button>
+              )}
+              <span className="text-xs text-muted-foreground">
+                {isPreparing ? 'Preparing…' : 'or drop or paste'}
+              </span>
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="answer">Answer</Label>
             <Textarea
               id="answer"
               name="answer"
+              disabled={isSaving}
               required
               maxLength={TEXT_MAX_LENGTH}
               defaultValue={question?.answer}
@@ -134,14 +249,14 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
               <Button
                 type="button"
                 variant="destructive"
-                disabled={isSaving}
+                disabled={busy}
                 onClick={handleClear}
                 className="sm:mr-auto"
               >
                 Clear question
               </Button>
             )}
-            <Button type="submit" disabled={isSaving}>
+            <Button type="submit" disabled={busy}>
               Save
             </Button>
           </DialogFooter>
