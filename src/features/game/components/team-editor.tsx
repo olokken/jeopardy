@@ -2,13 +2,21 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { NAME_MAX_LENGTH, TEAM_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { Game } from '../game'
+import { findTeam, type Game } from '../game'
 import { addTeam, deleteTeam, renameTeam } from '../game.functions'
-import type { Save } from '../use-save'
+import { pendingId, isPendingId, type Save } from '../use-save'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
-export function TeamEditor({ game, save }: { game: Game; save: Save }) {
+export function TeamEditor({
+  game,
+  save,
+  isSaving,
+}: {
+  game: Game
+  save: Save
+  isSaving: boolean
+}) {
   const { code, teams } = game
 
   return (
@@ -21,19 +29,25 @@ export function TeamEditor({ game, save }: { game: Game; save: Save }) {
           {teams.map(({ id, name, score }) => (
             <li key={id} className="flex gap-1">
               <EditableValue
+                disabled={isPendingId(id)}
                 label={`Name of team ${name}`}
                 value={name}
                 maxLength={NAME_MAX_LENGTH}
                 isValid={(value) => nameSchema.safeParse(value).success}
-                onSave={(value, onSettled) =>
-                  save(() => renameTeam({ data: { code, teamId: id, name: value } }), { onSettled })
+                onSave={(value) =>
+                  save(() => renameTeam({ data: { code, teamId: id, name: value } }), {
+                    update(draft) {
+                      const team = findTeam(draft, id)
+                      if (team) team.name = value
+                    },
+                  })
                 }
               />
               <ConfirmButton
                 variant="ghost"
                 size="icon"
                 aria-label={`Delete team ${name}`}
-                disabled={teams.length <= TEAM_LIMITS.min}
+                disabled={isSaving || teams.length <= TEAM_LIMITS.min}
                 title={`Delete ${name}?`}
                 description={`This also deletes their score of ${score}.`}
                 action="Delete team"
@@ -48,7 +62,17 @@ export function TeamEditor({ game, save }: { game: Game; save: Save }) {
         <Button
           variant="outline"
           disabled={teams.length >= TEAM_LIMITS.max}
-          onClick={() => save(() => addTeam({ data: { code } }))}
+          onClick={() => {
+            save(() => addTeam({ data: { code } }), {
+              update({ teams }) {
+                teams.push({
+                  id: pendingId(teams.length),
+                  name: `Team ${teams.length + 1}`,
+                  score: 0,
+                })
+              },
+            })
+          }}
           className="self-start"
         >
           <PlusIcon /> Add team

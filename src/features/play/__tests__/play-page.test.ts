@@ -163,7 +163,7 @@ it('says so when there is nothing to play yet', async () => {
   expect(screen.getByText('This board has no questions yet')).toBeTruthy()
 })
 
-it('stays on the question until it is marked, then shows it as used', async () => {
+it('returns to the board and marks the question before saving or reloading', async () => {
   const saving = createDeferred<null>()
   const reloading = createDeferred<Game>()
   vi.mocked(setQuestionUsed).mockReturnValue(saving.promise)
@@ -171,26 +171,34 @@ it('stays on the question until it is marked, then shows it as used', async () =
   vi.mocked(getGame).mockReturnValue(reloading.promise)
 
   await user.click(screen.getByRole('button', { name: 'Done' }))
-  await user.click(screen.getByRole('button', { name: 'Back to board' }))
+  expect(screen.getByRole('button', { name: 'Geography for 300, used' })).toBeTruthy()
   saving.resolve(null)
-  expect(await screen.findByText('Capital of Norway?')).toBeTruthy()
+  await waitFor(() => expect(getGame).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('button', { name: 'Geography for 300, used' })).toBeTruthy()
 
   const usedCategories = game.categories.map((category) => ({
     ...category,
     questions: category.questions.map((question) => question && { ...question, isUsed: true }),
   }))
-  reloading.resolve({ ...game, categories: usedCategories })
-  expect(await screen.findByRole('button', { name: 'Geography for 300, used' })).toBeTruthy()
+  reloading.resolve({
+    ...game,
+    categories: usedCategories,
+    teams: game.teams.map((team) => ({ ...team, score: 500 })),
+  })
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('Score for Red').value).toBe('500'),
+  )
+  expect(screen.getByRole('button', { name: 'Geography for 300, used' })).toBeTruthy()
 })
 
-it('stays on the question and says so when marking it fails', async () => {
+it('restores the unused cell and reports a failed mark', async () => {
   vi.mocked(setQuestionUsed).mockRejectedValue(new Error('offline'))
   const user = await openNorway()
 
   await user.click(screen.getByRole('button', { name: 'Done' }))
 
   expect(screen.getByRole('alert').textContent).toContain('Could not save')
-  expect(screen.getByText('Capital of Norway?')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
 })
 
 it('shows the saved score again when a typed score cannot be saved', async () => {
@@ -368,4 +376,74 @@ it('starts on touch and recovers from an unsuccessful preload', async () => {
   fireEvent.click(button)
   expect(await screen.findByAltText('Question image')).toBeTruthy()
   expect(getQuestionImage).toHaveBeenCalledTimes(2)
+})
+
+it('shows rapid score changes immediately and rolls back only the failed click', async () => {
+  const first = createDeferred<null>()
+  const second = createDeferred<null>()
+  vi.mocked(changeScore)
+    .mockImplementationOnce(async () => {
+      await first.promise
+      throw new Error('offline')
+    })
+    .mockReturnValueOnce(second.promise)
+  const user = await openNorway()
+  const score = screen.getByLabelText<HTMLInputElement>('Score for Red')
+  await user.dblClick(screen.getByRole('button', { name: 'Give Red 300' }))
+  expect(score.value).toBe('700')
+  expect(changeScore).toHaveBeenCalledTimes(1)
+  first.resolve(null)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(changeScore).toHaveBeenCalledTimes(2)
+  expect(score.value).toBe('400')
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    teams: game.teams.map((team) => ({ ...team, score: 450 })),
+  })
+  second.resolve(null)
+  await waitFor(() => expect(score.value).toBe('450'))
+})
+
+it('keeps a newer score change visible through an earlier refresh', async () => {
+  const refresh = createDeferred<Game>()
+  const second = createDeferred<null>()
+  vi.mocked(changeScore).mockResolvedValueOnce(null).mockReturnValueOnce(second.promise)
+  const user = await openNorway()
+  vi.mocked(getGame).mockReturnValueOnce(refresh.promise)
+  const score = screen.getByLabelText<HTMLInputElement>('Score for Red')
+  const give = screen.getByRole('button', { name: 'Give Red 300' })
+  await user.click(give)
+  await waitFor(() => expect(getGame).toHaveBeenCalledTimes(2))
+  expect(score.value).toBe('400')
+  await user.click(give)
+  expect(score.value).toBe('700')
+  refresh.resolve({ ...game, teams: game.teams.map((team) => ({ ...team, score: 400 })) })
+  await waitFor(() => expect(changeScore).toHaveBeenCalledTimes(2))
+  expect(score.value).toBe('700')
+  await user.click(screen.getByRole('button', { name: 'End game' }))
+  expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('1Red700')
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    teams: game.teams.map((team) => ({ ...team, score: team.id === 'red' ? 700 : 500 })),
+  })
+  second.resolve(null)
+  expect(await screen.findAllByText('500')).toHaveLength(2)
+  expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('1Red700')
+})
+
+it('retries only the refresh after a successful score change', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const router = await renderPath('/games/ABC234/play')
+  vi.spyOn(router, 'invalidate').mockRejectedValueOnce(new Error('offline'))
+  await user.click(screen.getByRole('button', { name: 'Geography for 300' }))
+  await user.click(screen.getByRole('button', { name: 'Give Red 300' }))
+  expect(await screen.findByText('Could not load the game')).toBeTruthy()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    teams: game.teams.map((team) => ({ ...team, score: 400 })),
+  })
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect((await screen.findByLabelText<HTMLInputElement>('Score for Red')).value).toBe('400')
+  expect(changeScore).toHaveBeenCalledTimes(1)
 })

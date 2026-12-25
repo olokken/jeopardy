@@ -1,11 +1,14 @@
 import { useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Input } from '@/components/ui/input'
 
-interface EditableValueProps extends Pick<ComponentProps<'input'>, 'className' | 'maxLength'> {
+interface EditableValueProps extends Pick<
+  ComponentProps<'input'>,
+  'className' | 'maxLength' | 'disabled'
+> {
   label: string
   value: string
   isValid: (value: string) => boolean
-  onSave: (value: string, onSettled: () => void) => void
+  onSave: (value: string) => void
 }
 
 export function EditableValue({ label, value, isValid, onSave, ...props }: EditableValueProps) {
@@ -17,7 +20,8 @@ export function EditableValue({ label, value, isValid, onSave, ...props }: Edita
       setDraft(null)
       return
     }
-    onSave(newValue, () => setDraft((current) => (current === draft ? null : current)))
+    setDraft(null)
+    onSave(newValue)
   }
 
   function handleKeyDown({ key, currentTarget }: KeyboardEvent<HTMLInputElement>) {
