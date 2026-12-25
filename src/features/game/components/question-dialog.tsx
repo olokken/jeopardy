@@ -12,9 +12,9 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { getSpotifyTrackUrl } from '@/features/song/spotify'
 import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
 import { clearQuestion, saveQuestion } from '../game.functions'
+import { getSpotifyTrackUrl } from '../spotify'
 import { useSave } from '../use-save'
 import { SaveError } from './save-error'
 
@@ -43,7 +43,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
       question: form.get('question'),
       answer: form.get('answer'),
       ...(hasSong && {
-        song: { trackId: trackId ?? '', start: form.get('start'), end: form.get('end') },
+        song: { trackId: trackId ?? '' },
       }),
     })
     if (!result.success) {
@@ -98,41 +98,19 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             />
           </div>
           {hasSong && (
-            <fieldset className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 grid gap-2">
-                <Label htmlFor="link">Spotify track link</Label>
-                <Input
-                  id="link"
-                  name="link"
-                  required
-                  placeholder="https://open.spotify.com/track/…"
-                  defaultValue={question?.song && getSpotifyTrackUrl(question.song.trackId)}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="start">Start (mm:ss)</Label>
-                <Input
-                  id="start"
-                  name="start"
-                  required
-                  placeholder="00:45"
-                  defaultValue={question?.song?.start}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="end">End (mm:ss)</Label>
-                <Input
-                  id="end"
-                  name="end"
-                  required
-                  placeholder="01:05"
-                  defaultValue={question?.song?.end}
-                />
-              </div>
-              <p className="col-span-2 text-sm text-muted-foreground">
-                Scan the QR code during play, then seek and pause manually in Spotify.
+            <div className="grid gap-2">
+              <Label htmlFor="link">Spotify track link</Label>
+              <Input
+                id="link"
+                name="link"
+                required
+                placeholder="https://open.spotify.com/track/…"
+                defaultValue={question?.song && getSpotifyTrackUrl(question.song.trackId)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Anyone who scans the QR code can see the track in Spotify.
               </p>
-            </fieldset>
+            </div>
           )}
           <Button
             type="button"

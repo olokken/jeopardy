@@ -4,8 +4,9 @@ import { v } from 'convex/values'
 export const songValidator = v.optional(
   v.object({
     trackId: v.string(),
-    start: v.string(),
-    end: v.string(),
+    // Earlier song questions may still have timestamps until their next edit.
+    start: v.optional(v.string()),
+    end: v.optional(v.string()),
   }),
 )
 

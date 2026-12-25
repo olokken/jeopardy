@@ -213,12 +213,11 @@ async function submitSong(link: string) {
   await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
   await user.click(screen.getByRole('button', { name: 'Add song' }))
   await user.type(screen.getByLabelText('Spotify track link'), link)
-  await user.type(screen.getByLabelText('Start (mm:ss)'), '0:45')
-  await user.type(screen.getByLabelText('End (mm:ss)'), '1:05')
+  expect(screen.queryByLabelText(/mm:ss/)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save' }))
 }
 
-it('attaches a Spotify track and range without sharing tracking parameters', async () => {
+it('attaches a Spotify track without sharing tracking parameters', async () => {
   await submitSong('https://open.spotify.com/track/0123456789abcdefghijkl?si=test')
   expect(saveQuestion).toHaveBeenCalledWith({
     data: {
@@ -227,14 +226,16 @@ it('attaches a Spotify track and range without sharing tracking parameters', asy
       row: 0,
       question: 'Capital of Norway?',
       answer: 'Oslo',
-      song: { trackId: '0123456789abcdefghijkl', start: '00:45', end: '01:05' },
+      song: { trackId: '0123456789abcdefghijkl' },
     },
   })
 })
 
-it('rejects a playlist link and keeps the song fields available to correct', async () => {
+it('rejects a playlist link and keeps the song link available to correct', async () => {
   await submitSong('https://open.spotify.com/playlist/0123456789abcdefghijkl')
   expect(screen.getByRole('alert').textContent).toBe('Enter a Spotify track link.')
-  expect(screen.getByDisplayValue('1:05')).toBeTruthy()
+  expect(
+    screen.getByDisplayValue('https://open.spotify.com/playlist/0123456789abcdefghijkl'),
+  ).toBeTruthy()
   expect(saveQuestion).not.toHaveBeenCalled()
 })
