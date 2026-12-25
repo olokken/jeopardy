@@ -221,3 +221,22 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
+
+it('saves a song without timestamps and lets the host remove it without deleting the question', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: '0123456789abcdefghijkl' }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, song })
+  expect((await getGame()).categories[0]?.questions[0]?.song).toEqual(song)
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  expect((await getGame()).categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
+})
+
+it('rejects a malformed Spotify track ID', async () => {
+  const { t, game, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: 'invalid' }
+  await expect(t.mutation(api.board.saveQuestion, { ...cell, ...norway, song })).rejects.toThrow(
+    'Enter a Spotify track link.',
+  )
+})

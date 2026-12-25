@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { Resvg } from '@resvg/resvg-js'
+import jsQR from 'jsqr'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -41,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function openNorway() {
@@ -222,3 +225,39 @@ it('returns from the final scores to the board, even if a question was open', as
 
   expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
 })
+
+async function openSong() {
+  const song = { trackId: '0123456789abcdefghijkl' }
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [
+          { question: 'Who sings this?', answer: 'ABBA', isUsed: false, song },
+          null,
+          null,
+        ],
+      },
+    ],
+  })
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+  await user.click(screen.getByRole('button', { name: 'Music for 100' }))
+  expect(document.body.textContent).not.toMatch(/ABC234|ABBA/)
+  const qr = screen.getByRole('img', { name: 'Song QR code' })
+  const image = new Resvg(new XMLSerializer().serializeToString(qr), {
+    font: { loadSystemFonts: false },
+  }).render()
+  return jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)?.data
+}
+
+it.each(['http://localhost:3000', 'https://board.example.org'])(
+  'scans directly to Spotify from %s without timestamps or game data',
+  async (origin) => {
+    vi.stubGlobal('location', new URL('/games/ABC234/play', origin))
+    expect(await openSong()).toBe('https://open.spotify.com/track/0123456789abcdefghijkl')
+    expect(screen.queryByText(/Play from/)).toBeNull()
+  },
+)

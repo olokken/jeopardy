@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { api } from '../../../convex/_generated/api'
-import { nameSchema, questionTextSchema, scoreSchema } from '../../../convex/rules'
+import { nameSchema, questionSchema, scoreSchema } from '../../../convex/rules'
 import { env } from '@/env/server'
 import { convex } from '@/lib/convex.server'
 import { gameCodeSchema, type Game } from './game'
@@ -67,7 +67,7 @@ export const deleteRow = createServerFn({ method: 'POST' })
   )
 
 export const saveQuestion = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend(questionTextSchema.shape))
+  .validator(cellSchema.extend(questionSchema.shape))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.saveQuestion, { ...data, serverKey: env.SERVER_KEY }),
