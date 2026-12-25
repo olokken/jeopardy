@@ -1,9 +1,10 @@
+import { songValidator } from './schema'
 import { isStaticImage } from './image'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { mutation, type MutationCtx } from './_generated/server'
 import { gameArgs, requireGame } from './access'
-import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema } from './rules'
+import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema, willHaveImage } from './rules'
 
 type Category = Doc<'games'>['categories'][number]
 type Question = Category['questions'][number]
@@ -152,11 +153,13 @@ const imageValidator = v.object({
 })
 
 export const getImage = mutation({
-  args: cellArgs,
-  returns: v.object({ type: v.string(), bytes: v.bytes() }),
+  args: { ...cellArgs, revision: v.string() },
+  returns: v.union(v.null(), v.object({ type: v.string(), bytes: v.bytes() })),
   handler: async (ctx, args) => {
     const { categories } = await requireGame(ctx, args)
-    const id = findQuestion(categories, args)?.imageId
+    const question = findQuestion(categories, args)
+    if (question?.imageRevision !== args.revision) return null
+    const id = question.imageId
     const image = id && (await ctx.storage.get(id))
     if (!image) throw new Error('Image unavailable')
     return { type: image.type, bytes: await image.arrayBuffer() }
@@ -168,6 +171,7 @@ export const saveQuestion = mutation({
     ...cellArgs,
     question: v.string(),
     answer: v.string(),
+    song: songValidator,
     image: v.optional(v.union(imageValidator, v.null())),
   },
   returns: v.null(),
@@ -175,8 +179,8 @@ export const saveQuestion = mutation({
     const { _id, categories } = await requireGame(ctx, args)
     const current = findQuestion(categories, args)
     const { image } = args
-    const hasImage = image === undefined ? !!current?.imageId : image !== null
-    const { question, answer } = questionSchema.parse({ ...args, hasImage })
+    const hasImage = willHaveImage(!!current?.imageId, image)
+    const { question, answer, song } = questionSchema.parse({ ...args, hasImage })
     let imageId = current?.imageId
     if (image !== undefined) {
       if (image && !isStaticImage(image.type, image.bytes)) throw new Error('Invalid image')
@@ -189,7 +193,12 @@ export const saveQuestion = mutation({
       categories: updateQuestion(categories, args, () => ({
         question,
         answer,
-        ...(imageId ? { imageId } : {}),
+        ...(song && { song }),
+        ...(imageId && {
+          imageId,
+          imageRevision:
+            !image && current?.imageRevision ? current.imageRevision : crypto.randomUUID(),
+        }),
         isUsed: current?.isUsed ?? false,
       })),
     })

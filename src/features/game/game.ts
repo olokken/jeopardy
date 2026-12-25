@@ -1,12 +1,11 @@
 import { z } from 'zod'
+import type { questionFieldsSchema } from '../../../convex/rules'
 
 export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 
-export interface Question {
-  question: string
-  answer: string
+export type Question = z.infer<typeof questionFieldsSchema> & {
   isUsed: boolean
-  hasImage?: boolean
+  imageRevision?: string
 }
 
 export interface Category {

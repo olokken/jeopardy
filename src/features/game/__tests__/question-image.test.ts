@@ -47,3 +47,18 @@ it('rejects originals above 20 MB', async () => {
   const file = new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'large.jpg', { type: 'image/jpeg' })
   expect(await prepareImage(file)).toEqual({ success: false, error: 'tooLarge' })
 })
+
+it('reports a corrupt JPEG as a recoverable failure', async () => {
+  vi.stubGlobal('createImageBitmap', async () => {
+    throw new DOMException('Invalid image', 'InvalidStateError')
+  })
+  const file = new File([new Uint8Array([255, 216, 255])], 'broken.jpg', { type: 'image/jpeg' })
+  expect(await prepareImage(file)).toEqual({ success: false, error: 'unsupported' })
+})
+
+it('reports unavailable browser encoding as a recoverable failure', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: vi.fn() }))
+  vi.stubGlobal('OffscreenCanvas', undefined)
+  const file = new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' })
+  expect(await prepareImage(file)).toEqual({ success: false, error: 'encodingFailed' })
+})

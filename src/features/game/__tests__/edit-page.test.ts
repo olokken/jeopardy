@@ -268,7 +268,7 @@ it('indicates an image without fetching it and prevents removing the only clue',
       {
         id: 'music',
         name: 'Music',
-        questions: [{ question: '', answer: 'Grieg', hasImage: true, isUsed: false }],
+        questions: [{ question: '', answer: 'Grieg', imageRevision: 'revision-1', isUsed: false }],
       },
     ],
   })
@@ -292,7 +292,8 @@ it('pastes a clue, replaces it by drop and discards both previews on cancel', as
   const file = new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' })
   fireEvent.paste(screen.getByLabelText('Question'), { clipboardData: { files: [file] } })
   expect((await screen.findByAltText('Question image')).getAttribute('src')).toBe('blob:first')
-  fireEvent.drop(dialog, { dataTransfer: { files: [file] } })
+  const replacement = new File([file], 'replacement.jpg', { type: file.type })
+  fireEvent.drop(dialog, { dataTransfer: { files: [replacement] } })
   await waitFor(() =>
     expect(screen.getByAltText('Question image').getAttribute('src')).toBe('blob:second'),
   )
@@ -302,4 +303,63 @@ it('pastes a clue, replaces it by drop and discards both previews on cancel', as
   expect(saveQuestion).not.toHaveBeenCalled()
   expect(revoke).toHaveBeenCalledWith('blob:first')
   expect(revoke).toHaveBeenCalledWith('blob:second')
+})
+
+async function submitSong(link: string) {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.click(screen.getByRole('button', { name: 'Add song' }))
+  await user.type(screen.getByLabelText('Spotify track link'), link)
+  expect(screen.queryByLabelText(/mm:ss/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+}
+
+it('attaches a Spotify track without sharing tracking parameters', async () => {
+  await submitSong('https://open.spotify.com/track/0123456789abcdefghijkl?si=test')
+  expect(saveQuestion).toHaveBeenCalledWith({
+    data: {
+      code: 'ABC234',
+      categoryId: 'geography',
+      row: 0,
+      question: 'Capital of Norway?',
+      answer: 'Oslo',
+      song: { trackId: '0123456789abcdefghijkl' },
+    },
+  })
+})
+
+it('rejects a playlist link and keeps the song link available to correct', async () => {
+  await submitSong('https://open.spotify.com/playlist/0123456789abcdefghijkl')
+  expect(screen.getByRole('alert').textContent).toBe('Enter a Spotify track link.')
+  expect(
+    screen.getByDisplayValue('https://open.spotify.com/playlist/0123456789abcdefghijkl'),
+  ).toBeTruthy()
+  expect(saveQuestion).not.toHaveBeenCalled()
+})
+
+it('previews the original before encoding completes and uploads the song with the image', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  const encoding = createDeferred<Blob>()
+  vi.spyOn(OffscreenCanvas.prototype, 'convertToBlob').mockReturnValue(encoding.promise)
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.click(screen.getByRole('button', { name: 'Add song' }))
+  await user.type(
+    screen.getByLabelText('Spotify track link'),
+    'https://open.spotify.com/track/0123456789abcdefghijkl',
+  )
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
+  encoding.resolve(new Blob(['encoded'], { type: 'image/webp' }))
+  await waitFor(() => expect(screen.queryByText('Preparing…')).toBeNull())
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(vi.mocked(uploadQuestion).mock.calls[0]?.[0].data.get('trackId')).toBe(
+    '0123456789abcdefghijkl',
+  )
 })

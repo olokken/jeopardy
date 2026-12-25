@@ -15,17 +15,20 @@ interface QuestionImageProps {
   cell: Cell
   enlarge?: boolean
   onLoad?: () => void
+  revision: string | undefined
   local?: Blob | null | undefined
 }
 
 export function QuestionImage({
   code,
   cell: { categoryId, row },
+  revision,
   local,
   enlarge,
   onLoad,
 }: QuestionImageProps) {
   const [url, setUrl] = useState<string>()
+  const [stale, setStale] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -33,8 +36,14 @@ export function QuestionImage({
     let source: string | undefined
     startTransition(async () => {
       try {
-        const image = local ?? (await loadQuestionImage(code, { categoryId, row }))
+        const image = await (local ??
+          (revision && loadQuestionImage(code, { categoryId, row }, revision)))
         if (!active) return
+        if (!image) {
+          setStale(true)
+          return
+        }
+        setStale(false)
         source = URL.createObjectURL(image)
         setUrl(source)
         setFailed(false)
@@ -46,8 +55,17 @@ export function QuestionImage({
       active = false
       if (source) URL.revokeObjectURL(source)
     }
-  }, [code, categoryId, row, local, attempt])
+  }, [code, categoryId, row, revision, local, attempt])
 
+  if (stale)
+    return (
+      <p role="alert">
+        This question changed.{' '}
+        <Button type="button" onClick={() => window.location.reload()}>
+          Reload board
+        </Button>
+      </p>
+    )
   if (failed)
     return (
       <div className="text-sm">

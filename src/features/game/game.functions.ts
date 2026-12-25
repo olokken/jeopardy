@@ -1,8 +1,9 @@
 import { readQuestionImage } from './image-upload.server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { IMAGE_MAX_BYTES } from '../../../convex/image'
 import { api } from '../../../convex/_generated/api'
-import { nameSchema, questionTextSchema, scoreSchema } from '../../../convex/rules'
+import { nameSchema, questionFieldsSchema, scoreSchema } from '../../../convex/rules'
 import { env } from '@/env/server'
 import { convex } from '@/lib/convex.server'
 import { gameCodeSchema, type Game } from './game'
@@ -30,8 +31,8 @@ export const getGame = createServerFn({ method: 'GET' })
         ...category,
         questions: category.questions.map((question) => {
           if (!question) return null
-          const { imageId, ...fields } = question
-          return { ...fields, hasImage: !!imageId }
+          const { imageId: _imageId, ...fields } = question
+          return fields
         }),
       })),
     }
@@ -80,15 +81,16 @@ export const deleteRow = createServerFn({ method: 'POST' })
   )
 
 export const getQuestionImage = createServerFn({ method: 'POST' })
-  .validator(cellSchema)
+  .validator(cellSchema.extend({ revision: z.string() }))
   .handler(async ({ data }) => {
     const image = await convex.mutation(api.board.getImage, { ...data, serverKey: env.SERVER_KEY })
+    if (!image) return new Response(null, { status: 409 })
     return new Response(image.bytes, {
       headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
     })
   })
 
-const questionInputSchema = cellSchema.extend(questionTextSchema.shape)
+const questionInputSchema = cellSchema.extend(questionFieldsSchema.shape)
 
 export const saveQuestion = createServerFn({ method: 'POST' })
   .validator(questionInputSchema.extend({ image: z.null().optional() }))
@@ -104,14 +106,16 @@ export const saveQuestion = createServerFn({ method: 'POST' })
 export const uploadQuestion = createServerFn({ method: 'POST' })
   .validator(z.instanceof(FormData))
   .handler(async ({ data }) => {
-    const { image, ...fields } = questionInputSchema
+    const { image, trackId, ...fields } = questionInputSchema
       .extend({
+        trackId: z.string().optional(),
         row: z.coerce.number().int().min(0),
-        image: z.file().max(20 * 1024 * 1024),
+        image: z.file().max(IMAGE_MAX_BYTES),
       })
       .parse(Object.fromEntries(data))
     return await convex.mutation(api.board.saveQuestion, {
       ...fields,
+      ...(trackId !== undefined && { song: { trackId } }),
       serverKey: env.SERVER_KEY,
       image: await readQuestionImage(image),
     })

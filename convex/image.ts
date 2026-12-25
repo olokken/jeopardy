@@ -1,3 +1,6 @@
+export const IMAGE_MAX_SIDE = 1920
+export const IMAGE_MAX_BYTES = 20 * 1024 * 1024
+
 export function isStaticImage(type: string, bytes: ArrayBuffer) {
   const data = new DataView(bytes)
 

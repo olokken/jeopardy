@@ -1,3 +1,5 @@
+import { QRCodeSVG } from 'qrcode.react'
+import { getSpotifyTrackUrl } from '@/features/game/spotify'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { QuestionImage } from '@/features/game/components/question-image'
@@ -20,12 +22,12 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
 
   const answer = useRef<HTMLParagraphElement>(null)
 
-  function showAnswer() {
+  function scrollAnswerIntoView() {
     answer.current?.scrollIntoView?.({ block: 'nearest' })
   }
 
   useEffect(() => {
-    if (isAnswerShown) showAnswer()
+    if (isAnswerShown) scrollAnswerIntoView()
   }, [isAnswerShown])
 
   function handleUsedChange() {
@@ -42,8 +44,25 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-center text-[clamp(1.5rem,4vw,4rem)] leading-tight wrap-anywhere whitespace-pre-wrap">
         <div className="m-auto flex w-full max-w-6xl flex-col gap-8">
           {question.question && <p className="font-semibold">{question.question}</p>}
-          {question.hasImage && (
-            <QuestionImage code={code} cell={cell} enlarge onLoad={showAnswer} />
+          {question.imageRevision && (
+            <QuestionImage
+              key={question.imageRevision}
+              revision={question.imageRevision}
+              code={code}
+              cell={cell}
+              enlarge
+              onLoad={scrollAnswerIntoView}
+            />
+          )}
+          {question.song && !isAnswerShown && (
+            <QRCodeSVG
+              role="img"
+              aria-label="Song QR code"
+              value={getSpotifyTrackUrl(question.song.trackId)}
+              size={224}
+              marginSize={4}
+              className="size-[clamp(9rem,30vh,16rem)] self-center rounded-lg"
+            />
           )}
           {isAnswerShown && (
             <p ref={answer} className="border-t pt-8 text-muted-foreground">

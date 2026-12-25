@@ -230,21 +230,24 @@ const image = {
 }
 
 it('saves an image alone and only reads it through its game and cell', async () => {
-  const { t, game, getCategoryId } = await startGame()
+  const { t, game, getGame, getCategoryId } = await startGame()
   const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
   await t.mutation(api.board.saveQuestion, { ...cell, question: '', answer: 'Oslo', image })
-  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
-  await expect(t.mutation(api.board.getImage, { ...cell, serverKey: 'wrong' })).rejects.toThrow(
+  const revision = (await getGame()).categories[0]?.questions[0]?.imageRevision
+  if (!revision) throw new Error('Missing revision')
+  const request = { ...cell, revision }
+  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
+  await expect(t.mutation(api.board.getImage, { ...request, serverKey: 'wrong' })).rejects.toThrow(
     'server key',
   )
-  await expect(t.mutation(api.board.getImage, { ...cell, code: 'NOGAME' })).rejects.toThrow(
+  await expect(t.mutation(api.board.getImage, { ...request, code: 'NOGAME' })).rejects.toThrow(
     'No game',
   )
   await t.mutation(api.board.saveQuestion, { ...cell, question: '', answer: 'Bergen' })
   await expect(
     t.mutation(api.board.saveQuestion, { ...cell, question: ' ', answer: 'Bergen', image: null }),
   ).rejects.toThrow()
-  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
+  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
 })
 
 it.each(['replace', 'remove', 'clear', 'row', 'category'])(
@@ -268,9 +271,12 @@ it.each(['replace', 'remove', 'clear', 'row', 'category'])(
 )
 
 it('rejects a disguised GIF without replacing the question', async () => {
-  const { t, game, getCategoryId } = await startGame()
+  const { t, game, getGame, getCategoryId } = await startGame()
   const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
   await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
+  const revision = (await getGame()).categories[0]?.questions[0]?.imageRevision
+  if (!revision) throw new Error('Missing revision')
+  const request = { ...cell, revision }
   await expect(
     t.mutation(api.board.saveQuestion, {
       ...cell,
@@ -278,5 +284,39 @@ it('rejects a disguised GIF without replacing the question', async () => {
       image: { ...image, bytes: new TextEncoder().encode('GIF89a').buffer },
     }),
   ).rejects.toThrow()
-  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
+  expect(await t.mutation(api.board.getImage, request)).toEqual(image)
+})
+
+it('saves a song without timestamps and lets the host remove it without deleting the question', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: '0123456789abcdefghijkl' }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, song })
+  expect((await getGame()).categories[0]?.questions[0]?.song).toEqual(song)
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway })
+  expect((await getGame()).categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
+})
+
+it('rejects a malformed Spotify track ID', async () => {
+  const { t, game, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: 'invalid' }
+  await expect(t.mutation(api.board.saveQuestion, { ...cell, ...norway, song })).rejects.toThrow(
+    'Enter a Spotify track link.',
+  )
+})
+
+it('never serves another clue after a row shifts', async () => {
+  const { t, game, getCategoryId, getGame } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const song = { trackId: '0123456789abcdefghijkl' }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image, song })
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, row: 1, image })
+  const first = (await getGame()).categories[0]?.questions[0]
+  const revision = first?.imageRevision
+  expect(revision).toBeTruthy()
+  expect(first?.song).toEqual(song)
+  if (!revision) throw new Error('Missing revision')
+  await t.mutation(api.board.deleteRow, { ...game, row: 0 })
+  expect(await t.mutation(api.board.getImage, { ...cell, revision })).toBeNull()
 })

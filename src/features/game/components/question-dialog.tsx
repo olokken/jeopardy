@@ -1,5 +1,5 @@
-import { useState, useTransition, type SubmitEvent } from 'react'
-import { questionSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
+import { useTransition, useState, type SubmitEvent } from 'react'
+import { willHaveImage, questionSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,6 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { getSpotifyTrackUrl } from '../spotify'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
@@ -30,47 +32,67 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
 
+  const [hasSong, setHasSong] = useState(Boolean(question?.song))
+  const [preview, setPreview] = useState<File>()
   const [image, setImage] = useState<Blob | null>()
   const [isPreparing, startPreparing] = useTransition()
-  const hasImage = image === undefined ? !!question?.hasImage : image !== null
+  const revision = question?.imageRevision
+  const hasImage = willHaveImage(!!revision, image)
   const busy = isSaving || isPreparing
 
   function selectImage(file: File | undefined) {
     if (!file || busy) return
     setError(undefined)
     startPreparing(async () => {
-      try {
-        const result = await prepareImage(file)
-        if (result.success) setImage(result.data)
-        else
-          setError(
-            result.error === 'tooLarge'
-              ? 'Choose an image up to 20 MB.'
-              : 'Choose a static JPEG, PNG, WebP or AVIF image.',
-          )
-      } catch {
-        setError('Could not process the image. Try another file or browser.')
+      const result = await prepareImage(file, () => setPreview(file))
+      if (result.success) {
+        setImage(result.data)
+        return
       }
+      setPreview(preview)
+      const messages = {
+        tooLarge: 'Choose an image up to 20 MB.',
+        unsupported: 'Choose a static JPEG, PNG, WebP or AVIF image.',
+        encodingFailed: 'Could not process the image. Try another file or browser.',
+      }
+      setError(messages[result.error])
     })
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const text = questionSchema.safeParse({
-      ...Object.fromEntries(new FormData(event.currentTarget)),
+    const form = new FormData(event.currentTarget)
+    const link = form.get('link')
+    const trackId =
+      /^https:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?track\/([^/?#]+)\/?(?:[?#].*)?$/.exec(
+        typeof link === 'string' ? link.trim() : '',
+      )?.[1]
+    const result = questionSchema.safeParse({
       hasImage,
+      question: form.get('question'),
+      answer: form.get('answer'),
+      ...(hasSong && {
+        song: { trackId: trackId ?? '' },
+      }),
     })
-    setError(text.error?.issues[0]?.message)
-    if (!text.success) return
-    const { question, answer } = text.data
+    if (!result.success) {
+      setError(result.error.issues[0]?.message)
+      return
+    }
+    setError(undefined)
+
+    const { question, answer, song } = result.data
     save(
       () => {
         const fields = { code: game.code, ...cell, question, answer }
         if (!image)
-          return saveQuestion({ data: { ...fields, ...(image === null ? { image } : {}) } })
+          return saveQuestion({
+            data: { ...fields, ...(song && { song }), ...(image === null ? { image } : {}) },
+          })
         const data = new FormData()
         for (const [key, value] of Object.entries(fields)) data.set(key, String(value))
+        if (song) data.set('trackId', song.trackId)
         data.set('image', image, 'question')
         return uploadQuestion({ data })
       },
@@ -125,7 +147,15 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             />
           </div>
           <div className="flex flex-col gap-2">
-            {hasImage && <QuestionImage code={game.code} cell={cell} local={image} />}
+            {(preview || hasImage) && (
+              <QuestionImage
+                key={revision}
+                revision={revision}
+                code={game.code}
+                cell={cell}
+                local={preview}
+              />
+            )}
             <div className="flex items-center gap-2 rounded-md border border-dashed p-3">
               <Button asChild variant="outline" size="sm">
                 <label className="relative cursor-pointer">
@@ -136,8 +166,9 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
                     disabled={busy}
                     accept="image/jpeg,image/png,image/webp,image/avif"
                     onChange={(event) => {
-                      selectImage(event.target.files?.[0])
+                      const file = event.target.files?.[0]
                       event.target.value = ''
+                      selectImage(file)
                     }}
                   />
                 </label>
@@ -149,6 +180,7 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
                   size="sm"
                   disabled={busy}
                   onClick={() => {
+                    setPreview(undefined)
                     setImage(null)
                     setError(undefined)
                   }}
@@ -172,6 +204,32 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
               defaultValue={question?.answer}
             />
           </div>
+          {hasSong && (
+            <div className="grid gap-2">
+              <Label htmlFor="link">Spotify track link</Label>
+              <Input
+                id="link"
+                name="link"
+                required
+                placeholder="https://open.spotify.com/track/…"
+                defaultValue={question?.song && getSpotifyTrackUrl(question.song.trackId)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Anyone who scans the QR code can see the track in Spotify.
+              </p>
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSaving}
+            onClick={() => {
+              setHasSong(!hasSong)
+              setError(undefined)
+            }}
+          >
+            {hasSong ? 'Remove song' : 'Add song'}
+          </Button>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

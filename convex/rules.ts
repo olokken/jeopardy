@@ -8,12 +8,22 @@ export const NAME_MAX_LENGTH = 40
 
 export const nameSchema = z.string().trim().min(1).max(NAME_MAX_LENGTH)
 export const scoreSchema = z.int().min(-1_000_000).max(1_000_000)
-export const questionTextSchema = z.object({
+
+const songSchema = z.object({
+  trackId: z.string().regex(/^[a-zA-Z0-9]{22}$/, 'Enter a Spotify track link.'),
+})
+
+export const questionFieldsSchema = z.object({
+  song: songSchema.exactOptional(),
   question: z.string().trim().max(TEXT_MAX_LENGTH),
   answer: z.string().trim().min(1, 'Enter an answer.').max(TEXT_MAX_LENGTH),
 })
 
-export const questionSchema = questionTextSchema
+export function willHaveImage(hasSavedImage: boolean, change: object | null | undefined) {
+  return change === undefined ? hasSavedImage : change !== null
+}
+
+export const questionSchema = questionFieldsSchema
   .extend({ hasImage: z.boolean() })
   .refine(
     ({ question, hasImage }) => question.length > 0 || hasImage,
