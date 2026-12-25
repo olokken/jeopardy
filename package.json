@@ -25,6 +25,7 @@
     "convex": "^1.52.0",
     "lucide-react": "^1.96.0",
     "nitro": "^3.0.260903-beta",
+    "qrcode.react": "^4.2.0",
     "radix-ui": "^1.9.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/virtual-file-routes": "1.162.0",
     "@testing-library/dom": "^10.4.2",
@@ -46,6 +48,7 @@
     "convex-test": "^0.0.76",
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
+    "jsqr": "^1.4.0",
     "knip": "^6.57.0",
     "oxfmt": "^0.70.0",
     "oxlint": "^1.85.0",

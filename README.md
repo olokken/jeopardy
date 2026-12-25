@@ -30,6 +30,12 @@ mise exec -- pnpm dev
 
 With Mise activated in your shell, you can omit `mise exec --`. Open http://localhost:3000. When upgrading pnpm, update both `mise.toml` and the `packageManager` field in `package.json`.
 
+## Scanning song questions
+
+On a deployed board, scan the question’s QR code to see the start and end times on your phone. Tap **Open in Spotify**, then seek and pause manually. Anyone who scans the code can see the track.
+
+When the board is open on localhost, the QR code opens the track directly in Spotify and the board shows the times. To test the phone page on a trusted Wi-Fi network, run `mise exec -- pnpm dev --host` and open the **Network** URL printed by Vite on the computer displaying the board. Connect the phone to the same network. This makes the development server accessible to other devices on the network.
+
 ## Quality checks
 
 Run **`pnpm check`** before handing off a change. The Husky pre-commit hook and PR workflow run the same command.

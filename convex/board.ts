@@ -2,7 +2,8 @@ import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { mutation } from './_generated/server'
 import { gameArgs, requireGame } from './access'
-import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionTextSchema } from './rules'
+import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema } from './rules'
+import { songValidator } from './schema'
 
 type Category = Doc<'games'>['categories'][number]
 type Question = Category['questions'][number]
@@ -125,14 +126,14 @@ export const deleteRow = mutation({
 })
 
 export const saveQuestion = mutation({
-  args: { ...cellArgs, question: v.string(), answer: v.string() },
+  args: { ...cellArgs, question: v.string(), answer: v.string(), song: songValidator },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { _id, categories } = await requireGame(ctx, args)
-    const text = questionTextSchema.parse({ question: args.question, answer: args.answer })
+    const question = questionSchema.parse(args)
     await ctx.db.patch('games', _id, {
       categories: updateQuestion(categories, args, (current) => ({
-        ...text,
+        ...question,
         isUsed: current?.isUsed ?? false,
       })),
     })

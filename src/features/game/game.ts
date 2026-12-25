@@ -1,10 +1,9 @@
 import { z } from 'zod'
+import type { questionSchema } from '../../../convex/rules'
 
 export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 
-export interface Question {
-  question: string
-  answer: string
+export type Question = z.infer<typeof questionSchema> & {
   isUsed: boolean
 }
 

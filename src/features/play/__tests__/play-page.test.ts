@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { Resvg } from '@resvg/resvg-js'
+import jsQR from 'jsqr'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -41,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function openNorway() {
@@ -221,4 +224,56 @@ it('returns from the final scores to the board, even if a question was open', as
   await user.click(screen.getByRole('button', { name: 'Back to board' }))
 
   expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
+})
+
+async function openSong() {
+  const song = { trackId: '0123456789abcdefghijkl', start: '00:45', end: '01:05' }
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [
+          { question: 'Who sings this?', answer: 'ABBA', isUsed: false, song },
+          null,
+          null,
+        ],
+      },
+    ],
+  })
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234/play')
+  await user.click(screen.getByRole('button', { name: 'Music for 100' }))
+  expect(document.body.textContent).not.toMatch(/ABC234|ABBA/)
+  const qr = screen.getByRole('img', { name: 'Song QR code' })
+  const image = new Resvg(new XMLSerializer().serializeToString(qr), {
+    font: { loadSystemFonts: false },
+  }).render()
+  return jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)?.data
+}
+
+it.each(['localhost', 'board.localhost', '127.0.0.1', '[::1]'])(
+  'scans directly to Spotify on %s with the range on the board',
+  async (host) => {
+    vi.stubGlobal('location', new URL(`http://${host}:3000/games/ABC234/play`))
+    expect(await openSong()).toBe('https://open.spotify.com/track/0123456789abcdefghijkl')
+    expect(screen.getByText(/00:45.*01:05/)).toBeTruthy()
+  },
+)
+
+it('encodes the phone page with the shared network address and only the track and range', async () => {
+  vi.stubGlobal('location', new URL('http://192.168.1.42:3000/games/ABC234/play'))
+  const scanned = await openSong()
+  if (!scanned) throw new Error('Could not decode the QR code')
+  expect(decodeURIComponent(scanned)).toBe(
+    'http://192.168.1.42:3000/song/0123456789abcdefghijkl/00:45/01:05',
+  )
+  cleanup()
+  await renderPath(new URL(scanned).pathname)
+  expect(screen.getByText('00:45')).toBeTruthy()
+  expect(screen.getByText('01:05')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open in Spotify' }).getAttribute('href')).toBe(
+    'https://open.spotify.com/track/0123456789abcdefghijkl',
+  )
 })

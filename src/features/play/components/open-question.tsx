@@ -4,6 +4,7 @@ import { SaveError } from '@/features/game/components/save-error'
 import { getPoints, type Cell, type Question } from '@/features/game/game'
 import { setQuestionUsed } from '@/features/game/game.functions'
 import { useSave } from '@/features/game/use-save'
+import { SongQr } from './song-qr'
 
 interface OpenQuestionProps {
   code: string
@@ -31,6 +32,7 @@ export function OpenQuestion({ code, cell, categoryName, question, onClose }: Op
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-center text-[clamp(1.5rem,4vw,4rem)] leading-tight wrap-anywhere whitespace-pre-wrap">
         <div className="m-auto flex max-w-6xl flex-col gap-8">
           <p className="font-semibold">{question.question}</p>
+          {question.song && !isAnswerShown && <SongQr song={question.song} />}
           {isAnswerShown && (
             <p className="border-t pt-8 text-muted-foreground">{question.answer}</p>
           )}

@@ -206,3 +206,35 @@ it('offers to try again when the game cannot be loaded', async () => {
 
   expect(await screen.findByRole('heading', { name: 'ABC234' })).toBeTruthy()
 })
+
+async function submitSong(link: string) {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Geography for 100' }))
+  await user.click(screen.getByRole('button', { name: 'Add song' }))
+  await user.type(screen.getByLabelText('Spotify track link'), link)
+  await user.type(screen.getByLabelText('Start (mm:ss)'), '0:45')
+  await user.type(screen.getByLabelText('End (mm:ss)'), '1:05')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+}
+
+it('attaches a Spotify track and range without sharing tracking parameters', async () => {
+  await submitSong('https://open.spotify.com/track/0123456789abcdefghijkl?si=test')
+  expect(saveQuestion).toHaveBeenCalledWith({
+    data: {
+      code: 'ABC234',
+      categoryId: 'geography',
+      row: 0,
+      question: 'Capital of Norway?',
+      answer: 'Oslo',
+      song: { trackId: '0123456789abcdefghijkl', start: '00:45', end: '01:05' },
+    },
+  })
+})
+
+it('rejects a playlist link and keeps the song fields available to correct', async () => {
+  await submitSong('https://open.spotify.com/playlist/0123456789abcdefghijkl')
+  expect(screen.getByRole('alert').textContent).toBe('Enter a Spotify track link.')
+  expect(screen.getByDisplayValue('1:05')).toBeTruthy()
+  expect(saveQuestion).not.toHaveBeenCalled()
+})

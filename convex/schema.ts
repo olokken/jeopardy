@@ -1,7 +1,16 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
+export const songValidator = v.optional(
+  v.object({
+    trackId: v.string(),
+    start: v.string(),
+    end: v.string(),
+  }),
+)
+
 const question = v.object({
+  song: songValidator,
   question: v.string(),
   answer: v.string(),
   isUsed: v.boolean(),
