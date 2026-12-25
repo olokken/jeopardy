@@ -1,0 +1,19 @@
+## Working on code
+
+Read and follow the [coding standards](docs/CODING_STANDARDS.md) before editing code.
+
+Use the tools pinned in `mise.toml`. In a fresh worktree run `mise install` and `mise exec -- pnpm install --frozen-lockfile`. Without shell activation, prefix the commands below with `mise exec --`, for example `mise exec -- pnpm check`.
+
+- Identify the observable behavior and its acceptance criteria before editing. For a bug, reproduce it with a failing test first. For a behavior change, cover the expected result and a relevant failure case in the feature’s `__tests__/` folder using Vitest.
+- Run the focused test as you iterate, for example `pnpm test src/app/__tests__/router.test.ts`. Keep tests deterministic and independent of credentials and live network calls. Assert observable results, not implementation details.
+- Follow the nearest existing pattern. Keep changes scoped. Avoid speculative abstractions, pass-through wrappers, and unused options.
+- Fix the cause of a failed check. Never weaken a rule or delete a test to get green. If a third-party type forces a lint exception, scope it to one line and explain why.
+- Before handing off, run `pnpm check` and review the diff and new files for unrelated changes, duplication, and debug output. Run `pnpm build` for routing, bundling, dependency, or server/client boundary changes. Report what passed and any gaps.
+
+## Agent skills
+
+Use GitHub Issues in `olokken/jeopardy` for specs and tickets. Pass `--repo olokken/jeopardy` to `gh issue` commands.
+
+- Publish approved specs and tickets with `gh issue create --title "<title>" --body-file <file>` and label them `ready-for-agent`. If needed, create the label as part of the first approved publication. Read tickets and linked specs with `gh issue view <number> --comments`.
+- Link tickets to the spec as sub-issues and record blockers as GitHub issue dependencies. If those relationships are unavailable, use `Part of #<spec>` and `Blocked by: #<ticket>` in the issue body. Start a ticket once its blockers are closed.
+- Use one root `GLOSSARY.md` for domain terms and `docs/adr/` for architecture decisions. Read applicable entries when they exist and use `domain-modeling` to capture decisions as they are made.

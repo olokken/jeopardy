@@ -1,0 +1,6 @@
+{
+  "entry": ["src/routes.ts"],
+  "ignoreIssues": {
+    "src/components/ui/**": ["exports"]
+  }
+}

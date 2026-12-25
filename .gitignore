@@ -1,3 +1,14 @@
 node_modules/
 data/
 .DS_Store
+.husky/_/
+.output/
+.tanstack/
+.vercel/
+dist/
+.env
+.env.*
+!.env.example
+.agents/skills/
+.claude/skills/
+apm_modules/

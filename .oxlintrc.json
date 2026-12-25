@@ -1,0 +1,95 @@
+{
+  "ignorePatterns": ["src/routeTree.gen.ts"],
+  "jsPlugins": ["./lint/oxlint-plugin.ts"],
+  "plugins": ["unicorn", "typescript", "oxc", "react", "promise"],
+  "rules": {
+    "oxc/no-barrel-file": [
+      "error",
+      {
+        "threshold": 0
+      }
+    ],
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "ignoreVoid": false
+      }
+    ],
+    "promise/prefer-await-to-then": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "no-debugger": "error",
+    "no-duplicate-imports": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/jsx-key": "error",
+    "react/no-array-index-key": "error",
+    "no-console": [
+      "error",
+      {
+        "allow": ["warn", "error"]
+      }
+    ],
+    "complexity": ["error", 20]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*"],
+      "rules": {
+        "local/no-direct-env": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "Load app data through server functions. Call external services from one shared client in src/lib."
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "Load app data through server functions. Call external services from one shared client in src/lib."
+          },
+          {
+            "object": "window",
+            "property": "fetch",
+            "message": "Load app data through server functions. Call external services from one shared client in src/lib."
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "Load app data through server functions. Call external services from one shared client in src/lib."
+          },
+          {
+            "object": "global",
+            "property": "fetch",
+            "message": "Load app data through server functions. Call external services from one shared client in src/lib."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/env/**/*"],
+      "rules": {
+        "local/no-direct-env": "off"
+      }
+    }
+  ]
+}
