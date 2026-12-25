@@ -4,6 +4,7 @@ import { v } from 'convex/values'
 const question = v.object({
   question: v.string(),
   answer: v.string(),
+  imageId: v.optional(v.id('_storage')),
   isUsed: v.boolean(),
 })
 

@@ -5,7 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDeferred } from '@/features/game/__tests__/create-deferred'
 import { renderPath } from '@/features/game/__tests__/render-path'
 import type { Game } from '@/features/game/game'
-import { changeScore, getGame, setQuestionUsed, setScore } from '@/features/game/game.functions'
+import {
+  changeScore,
+  getGame,
+  getQuestionImage,
+  setQuestionUsed,
+  setScore,
+} from '@/features/game/game.functions'
 
 vi.mock('@/env/server', () => ({
   env: { VITE_CONVEX_URL: 'http://127.0.0.1:3210', SERVER_KEY: 'test-server-key' },
@@ -41,6 +47,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function openNorway() {
@@ -221,4 +229,34 @@ it('returns from the final scores to the board, even if a question was open', as
   await user.click(screen.getByRole('button', { name: 'Back to board' }))
 
   expect(screen.getByRole('button', { name: 'Geography for 300' })).toBeTruthy()
+})
+
+it('loads only on open, retries, enlarges and keeps the image on answer reveal', async () => {
+  const user = userEvent.setup()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'map',
+        name: 'Map',
+        questions: [{ question: '', answer: 'Oslo', hasImage: true, isUsed: false }],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(new Response('image'))
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:map')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  await renderPath('/games/ABC234/play')
+  expect(getQuestionImage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Map for 100' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry' }))
+  await user.click(await screen.findByAltText('Question image'))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Show answer' }))
+  expect(screen.getByText('Oslo')).toBeTruthy()
+  expect(screen.getByAltText('Question image')).toBeTruthy()
 })

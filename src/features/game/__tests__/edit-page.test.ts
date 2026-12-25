@@ -7,9 +7,11 @@ import {
   deleteCategory,
   deleteRow,
   getGame,
+  getQuestionImage,
   renameTeam,
   resetGame,
   saveQuestion,
+  uploadQuestion,
 } from '../game.functions'
 import { createDeferred } from './create-deferred'
 import { renderPath } from './render-path'
@@ -44,6 +46,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 it('shows the code, categories, teams, and every question with its answer', async () => {
@@ -160,12 +164,19 @@ it('offers to play only when there is a question', async () => {
 
 it('deletes only one row when delete is clicked twice', async () => {
   const user = userEvent.setup()
-  vi.mocked(deleteRow).mockReturnValue(new Promise(() => {}))
+  const deleting = createDeferred<null>()
+  vi.mocked(deleteRow).mockReturnValue(deleting.promise)
   await renderPath('/games/ABC234')
 
   await user.dblClick(screen.getByRole('button', { name: 'Delete row 200' }))
 
   expect(deleteRow).toHaveBeenCalledTimes(1)
+  deleting.resolve(null)
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete row 200' }).disabled).toBe(
+      false,
+    ),
+  )
 })
 
 it('keeps the dialog open until its question is saved', async () => {
@@ -205,4 +216,63 @@ it('offers to try again when the game cannot be loaded', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }))
 
   expect(await screen.findByRole('heading', { name: 'ABC234' })).toBeTruthy()
+})
+
+it('previews a local image and retries an image-only save without losing it', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 10, height: 10, close: vi.fn() }))
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return { drawImage: vi.fn() }
+      }
+      async convertToBlob() {
+        return new Blob(['encoded'], { type: 'image/avif' })
+      }
+    },
+  )
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.mocked(uploadQuestion).mockRejectedValueOnce(new Error('offline'))
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  expect((await screen.findByAltText('Question image')).getAttribute('src')).toBe('blob:preview')
+  expect(uploadQuestion).not.toHaveBeenCalled()
+  await user.type(screen.getByLabelText('Answer'), 'Bergen')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByAltText('Question image')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  const data = vi.mocked(uploadQuestion).mock.calls[1]?.[0].data
+  expect(data?.get('answer')).toBe('Bergen')
+  expect(data?.get('question')).toBe('')
+  expect(data?.get('image')).toMatchObject({ type: 'image/avif', size: 7 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('indicates an image without fetching it and prevents removing the only clue', async () => {
+  const user = userEvent.setup()
+  vi.mocked(getGame).mockResolvedValue({
+    ...game,
+    categories: [
+      {
+        id: 'music',
+        name: 'Music',
+        questions: [{ question: '', answer: 'Grieg', hasImage: true, isUsed: false }],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage).mockRejectedValue(new Error('offline'))
+  await renderPath('/games/ABC234')
+  expect(getQuestionImage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Music for 100, image' }))
+  await user.click(screen.getByRole('button', { name: 'Remove image' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('alert').textContent).toContain('Enter a question or add an image')
+  expect(saveQuestion).not.toHaveBeenCalled()
 })

@@ -21,7 +21,19 @@ export const getGame = createServerFn({ method: 'GET' })
     const code = gameCodeSchema.safeParse(data.code)
     if (!code.success) return null
 
-    return await convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: code.data })
+    const game = await convex.query(api.games.get, { serverKey: env.SERVER_KEY, code: code.data })
+    if (!game) return null
+    return {
+      ...game,
+      categories: game.categories.map((category) => ({
+        ...category,
+        questions: category.questions.map((question) => {
+          if (!question) return null
+          const { imageId, ...fields } = question
+          return { ...fields, hasImage: !!imageId }
+        }),
+      })),
+    }
   })
 
 export const resetGame = createServerFn({ method: 'POST' })
@@ -66,12 +78,44 @@ export const deleteRow = createServerFn({ method: 'POST' })
       await convex.mutation(api.board.deleteRow, { ...data, serverKey: env.SERVER_KEY }),
   )
 
+export const getQuestionImage = createServerFn({ method: 'POST' })
+  .validator(cellSchema)
+  .handler(async ({ data }) => {
+    const image = await convex.mutation(api.board.getImage, { ...data, serverKey: env.SERVER_KEY })
+    return new Response(image.bytes, {
+      headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
+    })
+  })
+
+const questionInputSchema = cellSchema.extend(questionTextSchema.shape)
+
 export const saveQuestion = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend(questionTextSchema.shape))
+  .validator(questionInputSchema.extend({ image: z.null().optional() }))
   .handler(
-    async ({ data }) =>
-      await convex.mutation(api.board.saveQuestion, { ...data, serverKey: env.SERVER_KEY }),
+    async ({ data: { image, ...data } }) =>
+      await convex.mutation(api.board.saveQuestion, {
+        ...data,
+        ...(image === null ? { image } : {}),
+        serverKey: env.SERVER_KEY,
+      }),
   )
+
+export const uploadQuestion = createServerFn({ method: 'POST' })
+  .validator(z.instanceof(FormData))
+  .handler(async ({ data }) => {
+    const { image, ...fields } = questionInputSchema
+      .extend({
+        row: z.coerce.number().int().min(0),
+        image: z.file().mime(['image/webp', 'image/avif']),
+      })
+      .parse(Object.fromEntries(data))
+    const type = z.enum(['image/webp', 'image/avif']).parse(image.type)
+    return await convex.mutation(api.board.saveQuestion, {
+      ...fields,
+      serverKey: env.SERVER_KEY,
+      image: { type, bytes: await image.arrayBuffer() },
+    })
+  })
 
 export const clearQuestion = createServerFn({ method: 'POST' })
   .validator(cellSchema)

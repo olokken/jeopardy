@@ -1,5 +1,5 @@
-import { useState, type SubmitEvent } from 'react'
-import { questionTextSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
+import { useState, useTransition, type SubmitEvent } from 'react'
+import { questionSchema, TEXT_MAX_LENGTH } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,8 +12,10 @@ import {
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { findCategory, findQuestion, getPoints, type Cell, type Game } from '../game'
-import { clearQuestion, saveQuestion } from '../game.functions'
+import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
 import { useSave } from '../use-save'
+import { prepareImage } from '../question-image'
+import { QuestionImage } from './question-image'
 import { SaveError } from './save-error'
 
 interface QuestionDialogProps {
@@ -28,15 +30,47 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
 
+  const [image, setImage] = useState<Blob | null>()
+  const [isPreparing, startPreparing] = useTransition()
+  const hasImage = image === undefined ? !!question?.hasImage : image !== null
+  const busy = isSaving || isPreparing
+
+  function selectImage(file: File | undefined) {
+    if (!file || busy) return
+    setError(undefined)
+    startPreparing(async () => {
+      try {
+        setImage(await prepareImage(file))
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Could not read the image.')
+      }
+    })
+  }
+
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    const text = questionTextSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)))
+    if (busy) return
+    const text = questionSchema.safeParse({
+      ...Object.fromEntries(new FormData(event.currentTarget)),
+      hasImage,
+    })
     setError(text.error?.issues[0]?.message)
     if (!text.success) return
-
-    save(() => saveQuestion({ data: { code: game.code, ...cell, ...text.data } }), {
-      onSaved: onClose,
-    })
+    const { question, answer } = text.data
+    save(
+      () => {
+        const fields = { code: game.code, ...cell, question, answer }
+        if (!image)
+          return saveQuestion({ data: { ...fields, ...(image === null ? { image } : {}) } })
+        const data = new FormData()
+        for (const [key, value] of Object.entries(fields)) data.set(key, String(value))
+        data.set('image', image, 'question')
+        return uploadQuestion({ data })
+      },
+      {
+        onSaved: onClose,
+      },
+    )
   }
 
   function handleClear() {
@@ -49,7 +83,21 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="max-h-[95svh] overflow-y-auto sm:max-w-lg"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault()
+          selectImage(event.dataTransfer.files[0])
+        }}
+        onPaste={(event) => {
+          const file = event.clipboardData.files[0]
+          if (file) {
+            event.preventDefault()
+            selectImage(file)
+          }
+        }}
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>
@@ -64,16 +112,54 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
             <Textarea
               id="question"
               name="question"
-              required
+              disabled={isSaving}
               maxLength={TEXT_MAX_LENGTH}
               defaultValue={question?.question}
             />
+          </div>
+          <div className="flex flex-col gap-2">
+            {hasImage && <QuestionImage code={game.code} cell={cell} local={image} />}
+            <div className="flex items-center gap-2 rounded-md border border-dashed p-3">
+              <Button asChild variant="outline" size="sm">
+                <label className="relative cursor-pointer">
+                  {hasImage ? 'Replace image' : 'Add image'}
+                  <input
+                    className="absolute inset-0 w-full cursor-pointer opacity-0"
+                    type="file"
+                    disabled={busy}
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    onChange={(event) => {
+                      selectImage(event.target.files?.[0])
+                      event.target.value = ''
+                    }}
+                  />
+                </label>
+              </Button>
+              {hasImage && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setImage(null)
+                    setError(undefined)
+                  }}
+                >
+                  Remove image
+                </Button>
+              )}
+              <span className="text-xs text-muted-foreground">
+                {isPreparing ? 'Preparing…' : 'or drop or paste'}
+              </span>
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="answer">Answer</Label>
             <Textarea
               id="answer"
               name="answer"
+              disabled={isSaving}
               required
               maxLength={TEXT_MAX_LENGTH}
               defaultValue={question?.answer}
@@ -90,14 +176,14 @@ export function QuestionDialog({ game, cell, onClose }: QuestionDialogProps) {
               <Button
                 type="button"
                 variant="destructive"
-                disabled={isSaving}
+                disabled={busy}
                 onClick={handleClear}
                 className="sm:mr-auto"
               >
                 Clear question
               </Button>
             )}
-            <Button type="submit" disabled={isSaving}>
+            <Button type="submit" disabled={busy}>
               Save
             </Button>
           </DialogFooter>

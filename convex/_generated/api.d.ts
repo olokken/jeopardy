@@ -11,6 +11,7 @@
 import type * as access from "../access.js";
 import type * as board from "../board.js";
 import type * as games from "../games.js";
+import type * as image from "../image.js";
 import type * as rules from "../rules.js";
 import type * as teams from "../teams.js";
 
@@ -24,6 +25,7 @@ declare const fullApi: ApiFromModules<{
   access: typeof access;
   board: typeof board;
   games: typeof games;
+  image: typeof image;
   rules: typeof rules;
   teams: typeof teams;
 }>;

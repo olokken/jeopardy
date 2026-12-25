@@ -221,3 +221,62 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
+
+const image = {
+  type: 'image/webp' as const,
+  bytes: Uint8Array.from(atob('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'), (c) =>
+    c.charCodeAt(0),
+  ).buffer,
+}
+
+it('saves an image alone and only reads it through its game and cell', async () => {
+  const { t, game, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, question: '', answer: 'Oslo', image })
+  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
+  await expect(t.mutation(api.board.getImage, { ...cell, serverKey: 'wrong' })).rejects.toThrow(
+    'server key',
+  )
+  await expect(t.mutation(api.board.getImage, { ...cell, code: 'NOGAME' })).rejects.toThrow(
+    'No game',
+  )
+  await t.mutation(api.board.saveQuestion, { ...cell, question: '', answer: 'Bergen' })
+  await expect(
+    t.mutation(api.board.saveQuestion, { ...cell, question: ' ', answer: 'Bergen', image: null }),
+  ).rejects.toThrow()
+  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
+})
+
+it.each(['replace', 'remove', 'clear', 'row', 'category'])(
+  'deletes the old file on %s',
+  async (operation) => {
+    const { t, game, getCategoryId, getGame } = await startGame()
+    const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+    await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
+    const id = (await getGame()).categories[0]?.questions[0]?.imageId
+    if (!id) throw new Error('Missing image')
+    if (operation === 'row') await t.mutation(api.board.deleteRow, { ...game, row: 0 })
+    if (operation === 'category')
+      await t.mutation(api.board.deleteCategory, { ...game, categoryId: cell.categoryId })
+    if (operation === 'clear') await t.mutation(api.board.clearQuestion, cell)
+    if (operation === 'remove')
+      await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image: null })
+    if (operation === 'replace')
+      await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
+    expect(await t.run((ctx) => ctx.storage.get(id))).toBeNull()
+  },
+)
+
+it('rejects a disguised GIF without replacing the question', async () => {
+  const { t, game, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image })
+  await expect(
+    t.mutation(api.board.saveQuestion, {
+      ...cell,
+      ...norway,
+      image: { ...image, bytes: new TextEncoder().encode('GIF89a').buffer },
+    }),
+  ).rejects.toThrow()
+  expect(await t.mutation(api.board.getImage, cell)).toEqual(image)
+})

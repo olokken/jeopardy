@@ -6,6 +6,7 @@ export interface Question {
   question: string
   answer: string
   isUsed: boolean
+  hasImage?: boolean
 }
 
 export interface Category {

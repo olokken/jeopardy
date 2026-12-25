@@ -131,10 +131,11 @@ function EditCell({ category, row, onOpen }: EditCellProps) {
   return (
     <Button
       variant="outline"
-      aria-label={label}
+      aria-label={question.hasImage ? `${label}, image` : label}
       onClick={onOpen}
       className="h-auto min-h-20 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >
+      {question.hasImage && <span className="text-xs text-muted-foreground">Image</span>}
       <span className="line-clamp-4">{question.question}</span>
       <span className="line-clamp-3 font-normal text-muted-foreground">{question.answer}</span>
     </Button>

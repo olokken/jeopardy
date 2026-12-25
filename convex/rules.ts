@@ -9,6 +9,13 @@ export const NAME_MAX_LENGTH = 40
 export const nameSchema = z.string().trim().min(1).max(NAME_MAX_LENGTH)
 export const scoreSchema = z.int().min(-1_000_000).max(1_000_000)
 export const questionTextSchema = z.object({
-  question: z.string().trim().min(1, 'Enter a question.').max(TEXT_MAX_LENGTH),
+  question: z.string().trim().max(TEXT_MAX_LENGTH),
   answer: z.string().trim().min(1, 'Enter an answer.').max(TEXT_MAX_LENGTH),
 })
+
+export const questionSchema = questionTextSchema
+  .extend({ hasImage: z.boolean() })
+  .refine(
+    ({ question, hasImage }) => question.length > 0 || hasImage,
+    'Enter a question or add an image.',
+  )
