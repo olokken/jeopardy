@@ -58,3 +58,9 @@ See [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) for the rules on where 
 From the repository root, run `apm install --frozen` using [APM](https://microsoft.github.io/apm/). This installs the [selected skills](apm.yml) for Claude Code, OpenCode, and Codex.
 
 Start with `/grill-with-docs` in Claude Code, `@grill-with-docs` in OpenCode, or `$grill-with-docs` in Codex. The workflow uses `to-spec` and `to-tickets` for larger changes, `implement` and `code-review` to build and review the work, and `pr` to prepare a pull request.
+
+## Game administration
+
+Set a strong, unique `ADMIN_PASSWORD` in the app server’s `.env` or hosting environment and restart the server. Open `/admin` directly over HTTPS or on localhost. A missing or blank password returns 404. Changing the password invalidates existing sessions. Sessions last 24 hours, and five failed attempts block sign-in for the rest of a shared one-minute window.
+
+The directory loads game summaries when opened. Reload to see changes from other users. Deleting games permanently removes their boards, teams and scores.

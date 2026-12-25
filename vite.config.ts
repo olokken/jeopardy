@@ -3,12 +3,13 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { nitro } from 'nitro/vite'
 import { defineConfig } from 'vite'
+import { routes } from './src/routes'
 
 export default defineConfig({
   server: { port: 3000 },
   resolve: { tsconfigPaths: true },
   plugins: [
-    tanstackStart({ router: { routesDirectory: '.', virtualRouteConfig: './src/routes.ts' } }),
+    tanstackStart({ router: { routesDirectory: '.', virtualRouteConfig: routes } }),
     nitro({ rolldownConfig: { checks: { moduleLevelDirective: false } } }),
     tailwindcss(),
     react(),

@@ -221,3 +221,27 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(categories[0]?.questions[0]).toEqual({ ...norway, isUsed: false })
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
+
+it('lists newest games first and deletes only confirmed games with the server key', async () => {
+  const { t, game, getGame } = await startGame()
+  const second = await t.mutation(api.games.create, { serverKey })
+  const third = await t.mutation(api.games.create, { serverKey })
+  const args = { serverKey, cursor: null }
+  await expect(t.query(api.games.directory, { ...args, serverKey: 'bad' })).rejects.toThrow()
+  const { page } = await t.query(api.games.directory, args)
+  expect(page.map((row) => row.code)).toEqual([third, second, game.code])
+  expect(page[0]).toMatchObject({ filled: 0, used: 0, capacity: 25, teams: ['Team 1', 'Team 2'] })
+  const targets = page.slice(0, 2).map(({ code, createdAt }) => ({ code, createdAt }))
+  await expect(t.mutation(api.games.remove, { serverKey: 'bad', targets })).rejects.toThrow()
+  await t.mutation(api.games.remove, { serverKey, targets })
+  expect(await t.query(api.games.get, { serverKey, code: second })).toBeNull()
+  expect(await t.query(api.games.get, { serverKey, code: third })).toBeNull()
+  expect((await getGame()).code).toBe(game.code)
+})
+
+it('blocks login after five failed attempts across requests', async () => {
+  const { t } = await startGame()
+  for (let i = 0; i < 5; i++)
+    expect(await t.mutation(api.games.allowLogin, { serverKey, failed: true })).toBe(true)
+  expect(await t.mutation(api.games.allowLogin, { serverKey, failed: false })).toBe(false)
+})
