@@ -445,3 +445,22 @@ it('keeps the image and song available at the new point value', async () => {
   expect(await t.mutation(api.board.getImage, { ...cell, row: 3, revision })).toEqual(imageBytes)
   expect((await getGame()).categories[0]?.questions[3]?.song).toEqual(song)
 })
+
+it('keeps clue and answer images independent and requires an answer after removal', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  const fields = { ...cell, question: '', answer: '' }
+  await t.mutation(api.board.saveQuestion, { ...fields, image, answerImage: image })
+  const saved = (await getGame()).categories[0]?.questions[0]
+  if (!saved?.answerImageRevision || !saved.imageRevision) throw new Error('Missing images')
+  const request = { ...cell, revision: saved.answerImageRevision }
+  await expect(
+    t.mutation(api.board.saveQuestion, { ...fields, answerImage: null }),
+  ).rejects.toThrow()
+  expect(await t.mutation(api.board.getImage, request)).toEqual(imageBytes)
+  await t.mutation(api.board.saveQuestion, { ...fields, answer: 'Oslo', answerImage: null })
+  expect(await t.mutation(api.board.getImage, request)).toBeNull()
+  expect(await t.mutation(api.board.getImage, { ...cell, revision: saved.imageRevision })).toEqual(
+    imageBytes,
+  )
+})

@@ -33,7 +33,7 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
     })
   }
 
-  const answer = useRef<HTMLParagraphElement>(null)
+  const answer = useRef<HTMLDivElement>(null)
 
   function scrollAnswerIntoView() {
     answer.current?.scrollIntoView?.({ block: 'nearest' })
@@ -84,12 +84,25 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
             />
           )}
           {isAnswerShown && (
-            <p
+            <div
               ref={answer}
-              className="border-t pt-8 text-[1.75em] font-bold text-blue-700 dark:text-blue-300"
+              className="flex flex-col gap-4 border-t pt-8 text-[1.75em] font-bold text-blue-700 dark:text-blue-300"
             >
-              {question.answer}
-            </p>
+              {question.answer && <p>{question.answer}</p>}
+              {question.answerImageRevision && (
+                <QuestionImage
+                  alt="Answer image"
+                  key={question.answerImageRevision}
+                  revision={question.answerImageRevision}
+                  size={question.answerImageSize}
+                  code={code}
+                  cell={cell}
+                  display={!save}
+                  enlarge
+                  onLoad={scrollAnswerIntoView}
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

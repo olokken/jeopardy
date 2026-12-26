@@ -70,32 +70,23 @@ export function QuestionDialog({
   const question = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
   const { hasSong, setHasSong, setFields, field } = useQuestionFields(question)
-  const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
-  const [image, setImage] = useState<Blob | null>()
-  const [isPreparing, startPreparing] = useTransition()
-  const { imageRevision: revision, imageSize } = question ?? {}
-  const hasImage = willHaveImage(!!revision, image)
-  const busy = [disconnected, isClearing, isPreparing, !category, cell.row >= game.rowCount].some(
-    Boolean,
-  )
+  const clue = useImageField(question?.imageRevision, question?.imageSize, setError)
+  const solution = useImageField(question?.answerImageRevision, question?.answerImageSize, setError)
+  const image = clue.image
+  const answerImage = solution.image
+  const busy = [
+    disconnected,
+    isClearing,
+    clue.isPreparing,
+    solution.isPreparing,
+    !category,
+    cell.row >= game.rowCount,
+  ].some(Boolean)
 
-  function selectImage(file: File | undefined) {
-    if (!file || busy) return
-    setError(undefined)
-    startPreparing(async () => {
-      const result = await prepareImage(file, (size) => setPreview({ file, size }))
-      if (result.success) {
-        setImage(result.data)
-        return
-      }
-      setPreview(preview)
-      const messages = {
-        tooLarge: 'Choose an image up to 20 MB.',
-        unsupported: 'Choose a static JPEG, PNG, WebP or AVIF image.',
-        encodingFailed: 'Could not process the image. Try another file or browser.',
-      }
-      setError(messages[result.error])
-    })
+  function selectImage(target: EventTarget, file: File | undefined) {
+    if (busy) return
+    const field = target instanceof Element && target.closest('[data-answer]') ? solution : clue
+    field.selectImage(file)
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -108,7 +99,8 @@ export function QuestionDialog({
         typeof link === 'string' ? link.trim() : '',
       )?.[1]
     const result = questionSchema.safeParse({
-      hasImage,
+      hasImage: clue.hasImage,
+      hasAnswerImage: solution.hasImage,
       question: form.get('question'),
       answer: form.get('answer'),
       ...(hasSong && {
@@ -127,14 +119,22 @@ export function QuestionDialog({
     save(
       () => {
         const input = { code: game.code, ...cell, question, answer }
-        if (!image)
+        if (!image && !answerImage)
           return saveQuestion({
-            data: { ...input, ...(song && { song }), ...(image === null ? { image } : {}) },
+            data: {
+              ...input,
+              ...(song && { song }),
+              ...(image === null ? { image } : {}),
+              ...(answerImage === null ? { answerImage } : {}),
+            },
           })
         const data = new FormData()
         for (const [key, value] of Object.entries(input)) data.set(key, String(value))
         if (song) data.set('trackId', song.trackId)
-        data.set('image', image, 'question')
+        if (image) data.set('image', image, 'question')
+        if (image === null) data.set('image', 'remove')
+        if (answerImage) data.set('answerImage', answerImage, 'answer')
+        if (answerImage === null) data.set('answerImage', 'remove')
         return uploadQuestion({ data })
       },
       {
@@ -144,6 +144,9 @@ export function QuestionDialog({
           const target = findCategory(draft, cell.categoryId)
           if (!target) return
           const current = target.questions[cell.row]
+          const imageSize = image === undefined ? current?.imageSize : clue.preview?.size
+          const answerImageSize =
+            answerImage === undefined ? current?.answerImageSize : solution.preview?.size
           target.questions[cell.row] = {
             question,
             answer,
@@ -151,8 +154,10 @@ export function QuestionDialog({
             isUsed: current?.isUsed ?? false,
             ...(image === undefined &&
               current?.imageRevision && { imageRevision: current.imageRevision }),
-            ...(image === undefined && current?.imageSize && { imageSize: current.imageSize }),
-            ...(image && preview && { imageSize: preview.size }),
+            ...(imageSize && { imageSize }),
+            ...(answerImage === undefined &&
+              current?.answerImageRevision && { answerImageRevision: current.answerImageRevision }),
+            ...(answerImageSize && { answerImageSize }),
           }
         },
       },
@@ -181,13 +186,13 @@ export function QuestionDialog({
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault()
-          selectImage(event.dataTransfer.files[0])
+          selectImage(event.target, event.dataTransfer.files[0])
         }}
         onPaste={(event) => {
           const file = event.clipboardData.files[0]
           if (file) {
             event.preventDefault()
-            selectImage(file)
+            selectImage(event.target, file)
           }
         }}
       >
@@ -211,64 +216,18 @@ export function QuestionDialog({
               {...field('question')}
             />
           </div>
-          <div className="flex flex-col gap-2">
-            {(preview || hasImage) && (
-              <QuestionImage
-                key={revision}
-                revision={revision}
-                code={game.code}
-                cell={cell}
-                local={preview}
-                size={imageSize}
-              />
-            )}
-            <div className="flex items-center gap-2 rounded-md border border-dashed p-3">
-              <Button asChild variant="outline" size="sm">
-                <label className="relative cursor-pointer">
-                  {hasImage ? 'Replace image' : 'Add image'}
-                  <input
-                    className="absolute inset-0 w-full cursor-pointer opacity-0"
-                    type="file"
-                    disabled={busy}
-                    accept="image/jpeg,image/png,image/webp,image/avif"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      event.target.value = ''
-                      selectImage(file)
-                    }}
-                  />
-                </label>
-              </Button>
-              {hasImage && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setPreview(undefined)
-                    setImage(null)
-                    setError(undefined)
-                  }}
-                >
-                  Remove image
-                </Button>
-              )}
-              <span className="text-xs text-muted-foreground">
-                {isPreparing ? 'Preparing…' : 'or drop or paste'}
-              </span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-2">
+          <ImageField field={clue} code={game.code} cell={cell} busy={busy} />
+          <div data-answer className="flex flex-col gap-2">
             <Label htmlFor="answer">Answer</Label>
             <Textarea
               id="answer"
               name="answer"
               disabled={isClearing}
-              required
+              required={!solution.hasImage}
               maxLength={TEXT_MAX_LENGTH}
               {...field('answer')}
             />
+            <ImageField field={solution} code={game.code} cell={cell} busy={busy} isAnswer />
           </div>
           {hasSong && (
             <div className="grid gap-2">
@@ -321,5 +280,98 @@ export function QuestionDialog({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function useImageField(
+  revision: string | undefined,
+  imageSize: ImageSize | undefined,
+  setError: (message: string | undefined) => void,
+) {
+  const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
+  const [image, setImage] = useState<Blob | null>()
+  const [isPreparing, startPreparing] = useTransition()
+  const hasImage = willHaveImage(!!revision, image)
+  function selectImage(file: File | undefined) {
+    if (!file || isPreparing) return
+    setError(undefined)
+    startPreparing(async () => {
+      const result = await prepareImage(file, (size) => setPreview({ file, size }))
+      if (result.success) {
+        setImage(result.data)
+        return
+      }
+      setPreview(preview)
+      const messages = {
+        tooLarge: 'Choose an image up to 20 MB.',
+        unsupported: 'Choose a static JPEG, PNG, WebP or AVIF image.',
+        encodingFailed: 'Could not process the image. Try another file or browser.',
+      }
+      setError(messages[result.error])
+    })
+  }
+
+  function remove() {
+    setPreview(undefined)
+    setImage(null)
+    setError(undefined)
+  }
+  return { preview, image, hasImage, revision, imageSize, isPreparing, selectImage, remove }
+}
+
+function ImageField({
+  field,
+  code,
+  cell,
+  busy,
+  isAnswer,
+}: {
+  field: ReturnType<typeof useImageField>
+  code: string
+  cell: Cell
+  busy: boolean
+  isAnswer?: boolean
+}) {
+  const { preview, hasImage, revision, imageSize, isPreparing, selectImage, remove } = field
+  return (
+    <div className="flex flex-col gap-2">
+      {(preview || hasImage) && (
+        <QuestionImage
+          key={revision}
+          revision={revision}
+          code={code}
+          alt={isAnswer ? 'Answer image' : 'Question image'}
+          cell={cell}
+          local={preview}
+          size={imageSize}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-3">
+        <Button asChild variant="outline" size="sm">
+          <label className="relative cursor-pointer">
+            {hasImage ? 'Replace' : 'Add'} {isAnswer ? 'answer image' : 'image'}
+            <input
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+              type="file"
+              disabled={busy}
+              accept="image/jpeg,image/png,image/webp,image/avif"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                selectImage(file)
+              }}
+            />
+          </label>
+        </Button>
+        {hasImage && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={remove}>
+            Remove {isAnswer ? 'answer image' : 'image'}
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground">
+          {isPreparing ? 'Preparing…' : 'or drop or paste'}
+        </span>
+      </div>
+    </div>
   )
 }

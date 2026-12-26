@@ -11,6 +11,7 @@ import type { Cell, ImageSize } from '../game'
 import { discardQuestionImage, loadQuestionImage } from '../load-question-image'
 
 interface QuestionImageProps {
+  alt?: string
   code: string
   cell: Cell
   display?: boolean
@@ -22,6 +23,7 @@ interface QuestionImageProps {
 }
 
 export function QuestionImage({
+  alt = 'Question image',
   code,
   cell: { categoryId, row },
   revision,
@@ -111,7 +113,7 @@ export function QuestionImage({
         <img
           className={`absolute inset-0 size-full object-contain motion-safe:transition-opacity motion-safe:duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
           src={url}
-          alt="Question image"
+          alt={alt}
           onLoad={() => {
             setLoadedUrl(url)
             onLoad?.()
@@ -139,9 +141,9 @@ export function QuestionImage({
         showCloseButton={false}
         className="h-dvh max-w-full rounded-none bg-black p-0 sm:max-w-full"
       >
-        <DialogTitle className="sr-only">Question image</DialogTitle>
+        <DialogTitle className="sr-only">{alt}</DialogTitle>
         <DialogClose className="h-dvh w-full cursor-zoom-out" aria-label="Close image">
-          <img className="size-full object-contain" src={url} alt="Question image" />
+          <img className="size-full object-contain" src={url} alt={alt} />
         </DialogClose>
       </DialogContent>
     </Dialog>

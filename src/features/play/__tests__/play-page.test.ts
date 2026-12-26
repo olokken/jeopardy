@@ -494,3 +494,35 @@ it('retries only the refresh after a successful score change', async () => {
   expect((await screen.findByLabelText<HTMLInputElement>('Score for Red')).value).toBe('400')
   expect(changeScore).toHaveBeenCalledTimes(1)
 })
+
+it('loads an image-only answer only after reveal', async () => {
+  const user = userEvent.setup()
+  mockGame({
+    ...game,
+    categories: [
+      {
+        id: 'art',
+        name: 'Art',
+        questions: [
+          {
+            question: 'Which painting?',
+            answer: '',
+            answerImageRevision: 'painting',
+            isUsed: false,
+          },
+        ],
+      },
+    ],
+  })
+  vi.mocked(getQuestionImage).mockResolvedValueOnce(new Response('painting'))
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:painting')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  await renderPath('/games/ABC234/play')
+  await user.click(screen.getByRole('button', { name: 'Art for 100' }))
+  expect(getQuestionImage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Show answer' }))
+  expect(await screen.findByAltText('Answer image')).toBeTruthy()
+  expect(getQuestionImage).toHaveBeenCalledWith({
+    data: { code: 'ABC234', categoryId: 'art', row: 0, revision: 'painting' },
+  })
+})

@@ -154,6 +154,16 @@ function Details({ game }: { game: Game }) {
                     )}
                     <p className="whitespace-pre-wrap">{cell.question}</p>
                     <p className="whitespace-pre-wrap text-muted-foreground">{cell.answer}</p>
+                    {cell.answerImageRevision && (
+                      <QuestionImage
+                        alt="Answer image"
+                        code={game.code}
+                        cell={{ categoryId: category.id, row }}
+                        revision={cell.answerImageRevision}
+                        size={cell.answerImageSize}
+                        enlarge
+                      />
+                    )}
                   </div>
                 )
               )

@@ -248,7 +248,9 @@ function EditCell({
     >
       {media && <span className="text-xs text-muted-foreground">{media}</span>}
       <span className="line-clamp-4">{question.question}</span>
-      <span className="line-clamp-3 font-normal text-muted-foreground">{question.answer}</span>
+      <span className="line-clamp-3 font-normal text-muted-foreground">
+        {question.answer || 'Image'}
+      </span>
     </QuestionButton>
   )
 }

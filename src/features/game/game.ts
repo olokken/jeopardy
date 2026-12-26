@@ -6,6 +6,8 @@ export const gameCodeSchema = z.string().trim().toUpperCase().length(6)
 const imageSizeSchema = z.object({ width: z.number(), height: z.number() })
 const questionSchema = questionFieldsSchema.extend({
   isUsed: z.boolean(),
+  answerImageSize: imageSizeSchema.exactOptional(),
+  answerImageRevision: z.string().exactOptional(),
   imageSize: imageSizeSchema.exactOptional(),
   imageRevision: z.string().exactOptional(),
 })

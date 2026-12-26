@@ -1,6 +1,6 @@
 import { imageSizeValidator, songValidator } from './schema'
 import { isStaticImage } from './image'
-import { v } from 'convex/values'
+import { v, type Infer } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { mutation, type MutationCtx } from './_generated/server'
 import { gameArgs, patchGame, requireGame } from './access'
@@ -82,6 +82,7 @@ export const renameCategory = mutation({
 export async function deleteImages(ctx: MutationCtx, questions: Question[]) {
   await Promise.all(
     questions.map(async (question) => {
+      if (question?.answerImageId) await ctx.storage.delete(question.answerImageId)
       if (question?.imageId) await ctx.storage.delete(question.imageId)
     }),
   )
@@ -165,15 +166,32 @@ const imageValidator = v.object({
   bytes: v.bytes(),
 })
 
+async function updateImage(
+  ctx: MutationCtx,
+  previous: NonNullable<Question>['imageId'],
+  change: Infer<typeof imageValidator> | null | undefined,
+) {
+  if (change === undefined) return previous
+  if (change && !isStaticImage(change.type, change.bytes)) throw new Error('Invalid image')
+  if (previous) await ctx.storage.delete(previous)
+  if (!change) return undefined
+  return ctx.storage.store(new Blob([change.bytes], { type: change.type }))
+}
+
 export const getImage = mutation({
   args: { ...cellArgs, revision: v.string() },
   returns: v.union(v.null(), v.object({ type: v.string(), bytes: v.bytes() })),
   handler: async (ctx, args) => {
     const { categories } = await requireGame(ctx, args)
     const question = findQuestion(categories, args)
-    if (question?.imageRevision !== args.revision) return null
-    const id = question.imageId
-    const image = id && (await ctx.storage.get(id))
+    const id =
+      question?.imageRevision === args.revision
+        ? question.imageId
+        : question?.answerImageRevision === args.revision
+          ? question.answerImageId
+          : undefined
+    if (!id) return null
+    const image = await ctx.storage.get(id)
     if (!image) throw new Error('Image unavailable')
     return { type: image.type, bytes: await image.arrayBuffer() }
   },
@@ -185,6 +203,7 @@ export const saveQuestion = mutation({
     question: v.string(),
     answer: v.string(),
     song: songValidator,
+    answerImage: v.optional(v.union(imageValidator, v.null())),
     image: v.optional(v.union(imageValidator, v.null())),
   },
   returns: v.null(),
@@ -192,23 +211,31 @@ export const saveQuestion = mutation({
     const game = await requireGame(ctx, args)
     const { categories } = game
     const current = findQuestion(categories, args)
-    const { image } = args
-    const hasImage = willHaveImage(!!current?.imageId, image)
-    const { question, answer, song } = questionSchema.parse({ ...args, hasImage })
+    const { image, answerImage } = args
+    const { question, answer, song } = questionSchema.parse({
+      ...args,
+      hasImage: willHaveImage(!!current?.imageId, image),
+      hasAnswerImage: willHaveImage(!!current?.answerImageId, answerImage),
+    })
     const imageSize = image?.size ?? current?.imageSize
-    let imageId = current?.imageId
-    if (image !== undefined) {
-      if (image && !isStaticImage(image.type, image.bytes)) throw new Error('Invalid image')
-      if (current) await deleteImages(ctx, [current])
-      imageId = image
-        ? await ctx.storage.store(new Blob([image.bytes], { type: image.type }))
-        : undefined
-    }
+    const answerImageSize = answerImage?.size ?? current?.answerImageSize
+    const [imageId, answerImageId] = await Promise.all([
+      updateImage(ctx, current?.imageId, image),
+      updateImage(ctx, current?.answerImageId, answerImage),
+    ])
     await patchGame(ctx, game, {
       categories: updateQuestion(categories, args, () => ({
         question,
         answer,
         ...(song && { song }),
+        ...(answerImageId && {
+          answerImageId,
+          ...(answerImageSize && { answerImageSize }),
+          answerImageRevision:
+            !answerImage && current?.answerImageRevision
+              ? current.answerImageRevision
+              : crypto.randomUUID(),
+        }),
         ...(imageId && {
           imageId,
           ...(imageSize && { imageSize }),

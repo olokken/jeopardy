@@ -99,31 +99,42 @@ export const getQuestionImage = createServerFn({ method: 'POST' })
 const questionInputSchema = cellSchema.extend(questionFieldsSchema.shape)
 
 export const saveQuestion = createServerFn({ method: 'POST' })
-  .validator(questionInputSchema.extend({ image: z.null().optional() }))
+  .validator(
+    questionInputSchema.extend({ image: z.null().optional(), answerImage: z.null().optional() }),
+  )
   .handler(
-    async ({ data: { image, ...data } }) =>
+    async ({ data: { image, answerImage, ...data } }) =>
       await convex.mutation(api.board.saveQuestion, {
         ...data,
+        ...(answerImage === null ? { answerImage } : {}),
         ...(image === null ? { image } : {}),
         serverKey: env.SERVER_KEY,
       }),
   )
 
+const imageChangeSchema = z.union([z.file().max(IMAGE_MAX_BYTES), z.literal('remove')]).optional()
+
 export const uploadQuestion = createServerFn({ method: 'POST' })
   .validator(z.instanceof(FormData))
   .handler(async ({ data }) => {
-    const { image, trackId, ...fields } = questionInputSchema
+    const { image, answerImage, trackId, ...fields } = questionInputSchema
       .extend({
         trackId: z.string().optional(),
         row: z.coerce.number().int().min(0),
-        image: z.file().max(IMAGE_MAX_BYTES),
+        image: imageChangeSchema,
+        answerImage: imageChangeSchema,
       })
       .parse(Object.fromEntries(data))
+    const [clue, answer] = await Promise.all([
+      image && image !== 'remove' ? readQuestionImage(image) : null,
+      answerImage && answerImage !== 'remove' ? readQuestionImage(answerImage) : null,
+    ])
     return await convex.mutation(api.board.saveQuestion, {
       ...fields,
       ...(trackId !== undefined && { song: { trackId } }),
       serverKey: env.SERVER_KEY,
-      image: await readQuestionImage(image),
+      ...(image && { image: clue }),
+      ...(answerImage && { answerImage: answer }),
     })
   })
 
