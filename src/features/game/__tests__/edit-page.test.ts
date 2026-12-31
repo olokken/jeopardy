@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Game } from '../game'
@@ -530,14 +530,50 @@ it('restores a failed draft without interrupting the next question', async () =>
   expect(screen.getByDisplayValue('Oslo!')).toBeTruthy()
 })
 
+function drag(
+  source: HTMLElement,
+  target: HTMLElement,
+  action: 'drop' | 'cancel' | 'touch' = 'drop',
+) {
+  // jsdom has no layout, so give the drop target a hit area.
+  const rect = vi
+    .spyOn(target, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(100, 100, 80, 80))
+  const start = { clientX: 10, clientY: 10 }
+  const end = { clientX: 120, clientY: 120 }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    if (action === 'touch') {
+      fireEvent.touchStart(source, { touches: [start] })
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      fireEvent.touchMove(source, { touches: [end] })
+      fireEvent.touchEnd(source, { changedTouches: [end] })
+    } else {
+      fireEvent.mouseDown(source, start)
+      fireEvent.mouseMove(document, { clientX: 25, clientY: 25 })
+      fireEvent.mouseMove(document, end)
+      if (action === 'cancel') fireEvent.keyDown(document, { code: 'Escape' })
+      fireEvent.mouseUp(document, end)
+    }
+    // dnd kit briefly intercepts clicks on the document after a drag.
+    act(() => {
+      vi.advanceTimersByTime(50)
+    })
+  } finally {
+    vi.useRealTimers()
+    rect.mockRestore()
+  }
+}
+
 it('moves a column when its handle is dropped on another category name', async () => {
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Move category Music' })
   const target = screen.getByDisplayValue('Geography')
   vi.mocked(getGame).mockResolvedValue({ ...game, categories: [...game.categories].reverse() })
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
-  fireEvent.dragOver(target)
-  fireEvent.drop(target)
+  if (!target.parentElement) throw new Error('Missing category heading')
+  drag(source, target.parentElement)
   expect(moveCategory).toHaveBeenCalledWith({
     data: { code: game.code, categoryId: 'music', toIndex: 0, version: 0 },
   })
@@ -550,8 +586,7 @@ it('keeps the category order if saving a move fails', async () => {
   vi.mocked(moveCategory).mockRejectedValue(new Error('offline'))
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Move category Geography' })
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
-  fireEvent.drop(screen.getByDisplayValue('Music'))
+  fireEvent.keyDown(source, { key: 'ArrowRight' })
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getAllByRole('button', { name: /for 100/ })[0]?.textContent).toContain('Oslo')
 })
@@ -560,14 +595,11 @@ it('moves a question to the dropped point value and keeps it there after refresh
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Geography for 100' })
   const target = screen.getByRole('button', { name: 'Geography for 200, empty' })
-  expect(source.draggable).toBe(true)
   const saved = structuredClone(game)
   saved.categories[0]?.questions.reverse()
   vi.mocked(getGame).mockResolvedValue(saved)
 
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
-  fireEvent.dragOver(target)
-  fireEvent.drop(target)
+  drag(source, target)
 
   expect(moveQuestion).toHaveBeenCalledWith({
     data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
@@ -581,14 +613,54 @@ it('ignores drops in another category and keeps the question if saving fails', a
   vi.mocked(moveQuestion).mockRejectedValue(new Error('offline'))
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Geography for 100' })
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
-  fireEvent.drop(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  const other = screen.getByRole('button', { name: 'Music for 200, empty' })
+  drag(source, other)
   expect(moveQuestion).not.toHaveBeenCalled()
 
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
-  fireEvent.drop(screen.getByRole('button', { name: 'Geography for 200, empty' }))
+  drag(source, screen.getByRole('button', { name: 'Geography for 200, empty' }))
   expect((await screen.findByRole('alert')).textContent).toContain('Could not save')
   expect(within(source).getByText('Oslo')).toBeTruthy()
+})
+
+it('cancels a question drag with Escape and supports moving by keyboard', async () => {
+  await renderPath('/games/ABC234')
+  const source = screen.getByRole('button', { name: 'Geography for 100' })
+  drag(source, screen.getByRole('button', { name: 'Geography for 200, empty' }), 'cancel')
+  fireEvent.keyDown(source, { key: 'ArrowUp' })
+  expect(moveQuestion).not.toHaveBeenCalled()
+  const saved = structuredClone(game)
+  saved.categories[0]?.questions.reverse()
+  vi.mocked(getGame).mockResolvedValue(saved)
+  fireEvent.keyDown(source, { key: 'ArrowDown' })
+  expect(moveQuestion).toHaveBeenCalledWith({
+    data: { code: game.code, categoryId: 'geography', row: 0, toRow: 1, version: 0 },
+  })
+  expect(await screen.findByRole('button', { name: 'Geography for 200' })).toBeTruthy()
+})
+
+it('swaps occupied cells after a touch long press', async () => {
+  const board = structuredClone(game)
+  const geography = board.categories[0]
+  if (!geography) throw new Error('Missing category')
+  geography.questions[1] = { question: 'Capital of Sweden?', answer: 'Stockholm', isUsed: false }
+  vi.mocked(getGame).mockResolvedValue(board)
+  await renderPath('/games/ABC234')
+  const saved = structuredClone(board)
+  saved.categories[0]?.questions.reverse()
+  vi.mocked(getGame).mockResolvedValue(saved)
+  drag(
+    screen.getByRole('button', { name: 'Geography for 100' }),
+    screen.getByRole('button', { name: 'Geography for 200' }),
+    'touch',
+  )
+  expect(moveQuestion).toHaveBeenCalledWith({
+    data: { code: game.code, categoryId: 'geography', row: 0, toRow: 1, version: 0 },
+  })
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Geography for 100' }).textContent).toContain(
+      'Stockholm',
+    ),
+  )
 })
 
 it('pastes an image into the answer and saves it without answer text', async () => {
