@@ -358,6 +358,37 @@ it('never serves another clue after a row shifts', async () => {
   expect(await t.mutation(api.board.getImage, { ...cell, revision })).toBeNull()
 })
 
+it('enforces ascending order across gaps, undo, mid-game changes and reset', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const categoryId = await getCategoryId(0)
+  const open = (row: number, id: string) =>
+    t.mutation(api.games.play, { ...game, action: { type: 'open', categoryId, row, id } })
+  for (const row of [1, 3]) {
+    await t.mutation(api.board.saveQuestion, { ...game, categoryId, row, ...norway })
+  }
+  await open(3, 'before')
+  await t.mutation(api.games.setAscendingOrder, { ...game, requiresAscendingOrder: true })
+  expect((await getGame()).play).toMatchObject({ id: 'before' })
+  await t.mutation(api.games.play, { ...game, action: { type: 'close', id: 'before' } })
+  await open(3, 'locked')
+  expect((await getGame()).play).toBeUndefined()
+
+  const lower = { ...game, categoryId, row: 1 }
+  await open(1, 'first')
+  await t.mutation(api.board.setQuestionUsed, { ...lower, id: 'first', isUsed: true })
+  await open(3, 'next')
+  expect((await getGame()).play).toMatchObject({ id: 'next' })
+  await open(1, 'review')
+  await t.mutation(api.board.setQuestionUsed, { ...lower, id: 'review', isUsed: false })
+  await open(3, 'locked-again')
+  expect((await getGame()).play).toBeUndefined()
+  await t.mutation(api.games.reset, game)
+  expect((await getGame()).requiresAscendingOrder).toBe(true)
+  await t.mutation(api.games.setAscendingOrder, { ...game, requiresAscendingOrder: false })
+  await open(3, 'free')
+  expect((await getGame()).play).toMatchObject({ id: 'free' })
+})
+
 it('shares play state and ignores actions from a previous opening', async () => {
   const { t, game, getGame, getCategoryId, getTeamId } = await startGame()
   const cell = { categoryId: await getCategoryId(0), row: 1 }

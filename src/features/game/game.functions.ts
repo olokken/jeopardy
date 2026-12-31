@@ -44,6 +44,13 @@ export const playGame = createServerFn({ method: 'POST' })
       await convex.mutation(api.games.play, { ...data, serverKey: env.SERVER_KEY }),
   )
 
+export const setAscendingOrder = createServerFn({ method: 'POST' })
+  .validator(gameSchema.extend({ requiresAscendingOrder: z.boolean() }))
+  .handler(
+    async ({ data }) =>
+      await convex.mutation(api.games.setAscendingOrder, { ...data, serverKey: env.SERVER_KEY }),
+  )
+
 export const resetGame = createServerFn({ method: 'POST' })
   .validator(gameSchema)
   .handler(

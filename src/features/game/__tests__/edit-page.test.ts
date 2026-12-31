@@ -15,6 +15,7 @@ import {
   renameTeam,
   resetGame,
   saveQuestion,
+  setAscendingOrder,
   uploadQuestion,
 } from '../game.functions'
 import { createDeferred } from './create-deferred'
@@ -63,6 +64,17 @@ it('shows the code, categories, teams, and every question with its answer', asyn
   expect(screen.getByText('Capital of Norway?')).toBeTruthy()
   expect(screen.getByText('Oslo')).toBeTruthy()
   expect(screen.getByText('3 of 4 questions left to write')).toBeTruthy()
+})
+
+it('lets the editor opt into ascending question order', async () => {
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  const setting = screen.getByRole('checkbox', { name: 'Require ascending question order' })
+  expect(setting.getAttribute('aria-checked')).toBe('false')
+  await user.click(setting)
+  expect(setAscendingOrder).toHaveBeenCalledWith({
+    data: { code: game.code, requiresAscendingOrder: true },
+  })
 })
 
 it('says so when no game has the code', async () => {

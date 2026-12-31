@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import { mutation, query } from './_generated/server'
 import { checkServerKey, findGame, gameArgs, patchGame, requireGame, serverArgs } from './access'
-import { ADMIN_PAGE_SIZE } from './rules'
+import { ADMIN_PAGE_SIZE, isQuestionLocked } from './rules'
 import { deleteImages, getRowCount } from './board'
 import { gameFields } from './schema'
 
@@ -58,8 +58,19 @@ export const get = query({
       teams,
       ...(game.play && { play: game.play }),
       version: game.version ?? 0,
+      requiresAscendingOrder: game.requiresAscendingOrder ?? false,
       rowCount: getRowCount(categories),
     }
+  },
+})
+
+export const setAscendingOrder = mutation({
+  args: { ...gameArgs, requiresAscendingOrder: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const game = await requireGame(ctx, args)
+    await patchGame(ctx, game, { requiresAscendingOrder: args.requiresAscendingOrder })
+    return null
   },
 })
 
@@ -164,8 +175,9 @@ export const play = mutation({
     switch (action.type) {
       case 'open': {
         const { categoryId, row, id } = action
-        if (!game.categories.find((category) => category.id === categoryId)?.questions[row])
-          return null
+        const questions = game.categories.find((category) => category.id === categoryId)?.questions
+        if (!questions?.[row]) return null
+        if (game.requiresAscendingOrder && isQuestionLocked(questions, row)) return null
         await patchGame(ctx, game, {
           play: { type: 'question', categoryId, row, id, revealed: false },
         })

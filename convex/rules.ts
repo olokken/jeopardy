@@ -7,6 +7,13 @@ export const TEAM_LIMITS = { min: 2, max: 6 }
 export const TEXT_MAX_LENGTH = 500
 export const NAME_MAX_LENGTH = 40
 
+export function isQuestionLocked(questions: ({ isUsed: boolean } | null)[], row: number) {
+  return (
+    questions[row]?.isUsed === false &&
+    questions.some((question, index) => index < row && question?.isUsed === false)
+  )
+}
+
 export const nameSchema = z.string().trim().min(1).max(NAME_MAX_LENGTH)
 export const scoreSchema = z.int().min(-1_000_000).max(1_000_000)
 

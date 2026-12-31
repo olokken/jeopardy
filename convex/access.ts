@@ -50,7 +50,9 @@ export const allowLogin = mutation({
 export async function patchGame(
   ctx: MutationCtx,
   game: Doc<'games'>,
-  fields: Partial<Pick<Doc<'games'>, 'categories' | 'teams'>> & { play?: Doc<'games'>['play'] },
+  fields: Partial<Pick<Doc<'games'>, 'categories' | 'teams' | 'requiresAscendingOrder'>> & {
+    play?: Doc<'games'>['play']
+  },
 ) {
   await ctx.db.patch('games', game._id, { ...fields, version: (game.version ?? 0) + 1 })
 }

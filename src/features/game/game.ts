@@ -19,6 +19,7 @@ const categorySchema = z.object({
 const teamSchema = z.object({ id: z.string(), name: z.string(), score: z.number() })
 export const cellSchema = z.object({ categoryId: z.string(), row: z.int().min(0) })
 export const liveGameSchema = z.object({
+  requiresAscendingOrder: z.boolean().exactOptional(),
   code: gameCodeSchema,
   version: z.int().exactOptional(),
   rowCount: z.int(),
