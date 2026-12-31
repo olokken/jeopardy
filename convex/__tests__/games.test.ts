@@ -487,6 +487,21 @@ it('shares play state and ignores actions from a previous opening', async () => 
   expect((await getGame()).teams[0]?.score).toBe(0)
 })
 
+it('moves whole categories in either direction and rejects stale moves', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const categoryId = await getCategoryId(2)
+  await t.mutation(api.board.saveQuestion, { ...game, categoryId, row: 1, ...norway })
+  const before = await getGame()
+  const [first, second, third, ...rest] = before.categories
+  const move = { ...game, categoryId, toIndex: 0, version: before.version }
+  await t.mutation(api.board.moveCategory, move)
+  await expect(t.mutation(api.board.moveCategory, move)).rejects.toThrow('Game changed')
+  const moved = await getGame()
+  expect(moved.categories).toEqual([third, first, second, ...rest])
+  await t.mutation(api.board.moveCategory, { ...move, toIndex: 2, version: moved.version })
+  expect((await getGame()).categories).toEqual(before.categories)
+})
+
 it('moves a question to an empty row and swaps it with an open question', async () => {
   const { t, game, getGame, getCategoryId } = await startGame()
   const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }

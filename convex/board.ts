@@ -62,6 +62,23 @@ export const addCategory = mutation({
   },
 })
 
+export const moveCategory = mutation({
+  args: { ...categoryArgs, toIndex: v.number(), version: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const game = await requireGame(ctx, args)
+    if ((game.version ?? 0) !== args.version) throw new Error('Game changed')
+    const { categoryId, toIndex } = args
+    const category = game.categories.find(({ id }) => id === categoryId)
+    if (!category || !game.categories[toIndex]) throw new Error('No such category')
+
+    const categories = game.categories.filter(({ id }) => id !== categoryId)
+    categories.splice(toIndex, 0, category)
+    await patchGame(ctx, game, { categories })
+    return null
+  },
+})
+
 export const renameCategory = mutation({
   args: { ...categoryArgs, name: v.string() },
   returns: v.null(),

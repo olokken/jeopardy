@@ -65,6 +65,13 @@ export const addCategory = createServerFn({ method: 'POST' })
       await convex.mutation(api.board.addCategory, { ...data, serverKey: env.SERVER_KEY }),
   )
 
+export const moveCategory = createServerFn({ method: 'POST' })
+  .validator(categorySchema.extend({ toIndex: z.int().min(0), version: z.int().min(0) }))
+  .handler(
+    async ({ data }) =>
+      await convex.mutation(api.board.moveCategory, { ...data, serverKey: env.SERVER_KEY }),
+  )
+
 export const renameCategory = createServerFn({ method: 'POST' })
   .validator(categorySchema.extend({ name: nameSchema }))
   .handler(

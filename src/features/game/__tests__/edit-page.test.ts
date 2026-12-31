@@ -11,6 +11,7 @@ import {
   deleteRow,
   getGame,
   getQuestionImage,
+  moveCategory,
   moveQuestion,
   renameTeam,
   resetGame,
@@ -527,6 +528,32 @@ it('restores a failed draft without interrupting the next question', async () =>
   await user.keyboard('{Escape}')
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByDisplayValue('Oslo!')).toBeTruthy()
+})
+
+it('moves a column when its handle is dropped on another category name', async () => {
+  await renderPath('/games/ABC234')
+  const source = screen.getByRole('button', { name: 'Move category Music' })
+  const target = screen.getByDisplayValue('Geography')
+  vi.mocked(getGame).mockResolvedValue({ ...game, categories: [...game.categories].reverse() })
+  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+  fireEvent.dragOver(target)
+  fireEvent.drop(target)
+  expect(moveCategory).toHaveBeenCalledWith({
+    data: { code: game.code, categoryId: 'music', toIndex: 0, version: 0 },
+  })
+  await waitFor(() =>
+    expect(screen.getAllByRole('button', { name: /for 100/ })[1]?.textContent).toContain('Oslo'),
+  )
+})
+
+it('keeps the category order if saving a move fails', async () => {
+  vi.mocked(moveCategory).mockRejectedValue(new Error('offline'))
+  await renderPath('/games/ABC234')
+  const source = screen.getByRole('button', { name: 'Move category Geography' })
+  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+  fireEvent.drop(screen.getByDisplayValue('Music'))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: /for 100/ })[0]?.textContent).toContain('Oslo')
 })
 
 it('moves a question to the dropped point value and keeps it there after refresh', async () => {

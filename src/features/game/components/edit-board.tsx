@@ -1,4 +1,4 @@
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Fragment, useState, type DragEvent } from 'react'
 import { CATEGORY_LIMITS, NAME_MAX_LENGTH, ROW_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import {
   addRow,
   deleteCategory,
   deleteRow,
+  moveCategory,
   moveQuestion,
   renameCategory,
 } from '../game.functions'
@@ -35,7 +36,41 @@ export function EditBoard({
 }: EditBoardProps) {
   const { code, categories, rowCount } = game
   const [dragged, setDragged] = useState<Cell & { version: number }>()
-  const canMove = !isSaving && dialogs.length === 0 && rowCount > 1
+  const [draggedCategory, setDraggedCategory] = useState<{ categoryId: string; version: number }>()
+  const [dropIndex, setDropIndex] = useState<number>()
+  const canDrag = !isSaving && dialogs.length === 0
+  const canMove = canDrag && rowCount > 1
+  const canMoveCategory = canDrag && categories.length > 1
+  const fromIndex = categories.findIndex(({ id }) => id === draggedCategory?.categoryId)
+
+  function endCategoryDrag() {
+    setDraggedCategory(undefined)
+    setDropIndex(undefined)
+  }
+
+  function categoryDropProps(index: number) {
+    if (!canMoveCategory || !draggedCategory || fromIndex < 0 || fromIndex === index) return
+    const data = { code, ...draggedCategory, toIndex: index }
+    return {
+      onDragOver(event: DragEvent) {
+        event.preventDefault()
+        setDropIndex(index)
+      },
+      onDragLeave(event: DragEvent) {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return
+        setDropIndex((current) => (current === index ? undefined : current))
+      },
+      onDrop(event: DragEvent) {
+        event.preventDefault()
+        endCategoryDrag()
+        save(() => moveCategory({ data }))
+      },
+    }
+  }
 
   function dropQuestion(toRow: number) {
     setDragged(undefined)
@@ -45,10 +80,12 @@ export function EditBoard({
 
   return (
     <section className="flex flex-col gap-4">
-      {rowCount > 1 && (
+      {(categories.length > 1 || rowCount > 1) && (
         <p className="text-sm text-muted-foreground">
-          Drag a question within its category to change its points. Drop it on another question to
-          swap them.
+          {categories.length > 1 &&
+            'Drag a category handle onto another heading to move the column. '}
+          {rowCount > 1 &&
+            'Drag a question within its category to change its points. Drop it on another question to swap them.'}
         </p>
       )}
       <div className="-m-1 overflow-x-auto p-1">
@@ -57,8 +94,40 @@ export function EditBoard({
           style={{ gridTemplateColumns: `auto repeat(${categories.length}, minmax(10rem, 1fr))` }}
         >
           <div />
-          {categories.map(({ id, name, questions }) => (
-            <div key={id} className="flex gap-1">
+          {categories.map(({ id, name, questions }, index) => (
+            <div key={id} {...categoryDropProps(index)} className="relative flex gap-1">
+              {dropIndex === index && (
+                <span
+                  className={`pointer-events-none absolute inset-y-0 w-1 rounded-full bg-primary ${index < fromIndex ? '-left-1' : '-right-1'}`}
+                />
+              )}
+              {categories.length > 1 && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="w-6 cursor-grab text-muted-foreground"
+                  aria-label={`Move category ${name}`}
+                  title="Drag or use the left and right arrow keys to move this category"
+                  disabled={!canMoveCategory}
+                  draggable={canMoveCategory}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('application/x-jeopardy-category', id)
+                    setDraggedCategory({ categoryId: id, version: game.version ?? 0 })
+                  }}
+                  onDragEnd={endCategoryDrag}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                    event.preventDefault()
+                    const toIndex = index + (event.key === 'ArrowLeft' ? -1 : 1)
+                    if (!categories[toIndex]) return
+                    const data = { code, categoryId: id, toIndex, version: game.version ?? 0 }
+                    save(() => moveCategory({ data }))
+                  }}
+                >
+                  <GripVerticalIcon />
+                </Button>
+              )}
               <EditableValue
                 disabled={isPendingId(id)}
                 label={`Name of category ${name}`}
