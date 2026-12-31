@@ -1,6 +1,5 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { getSpotifyTrackUrl } from '@/features/game/spotify'
-import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { QuestionImage } from '@/features/game/components/question-image'
 import { findQuestion, getPoints, type Game, type Question } from '@/features/game/game'
@@ -33,15 +32,8 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
     })
   }
 
-  const answer = useRef<HTMLDivElement>(null)
-
-  function scrollAnswerIntoView() {
-    answer.current?.scrollIntoView?.({ block: 'nearest' })
-  }
-
-  useEffect(() => {
-    if (isAnswerShown) scrollAnswerIntoView()
-  }, [isAnswerShown])
+  const text = isAnswerShown ? question.answer : question.question
+  const imageRevision = isAnswerShown ? question.answerImageRevision : question.imageRevision
 
   function handleUsedChange() {
     save?.(() => setQuestionUsed({ data: { code, id, ...cell, isUsed: !question.isUsed } }), {
@@ -58,19 +50,22 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
       <h2 className="text-center text-xl text-muted-foreground">
         {categoryName} for {getPoints(cell.row)}
       </h2>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-center text-[clamp(1.5rem,4vw,4rem)] leading-tight wrap-anywhere whitespace-pre-wrap">
+      <div
+        key={isAnswerShown ? 'answer' : 'question'}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto text-center text-[clamp(1.5rem,4vw,4rem)] leading-tight wrap-anywhere whitespace-pre-wrap"
+      >
         <div className="m-auto flex w-full max-w-6xl flex-col gap-8">
-          {question.question && <p className="font-semibold">{question.question}</p>}
-          {question.imageRevision && (
+          {text && <p className="font-semibold">{text}</p>}
+          {imageRevision && (
             <QuestionImage
-              key={question.imageRevision}
-              revision={question.imageRevision}
-              size={question.imageSize}
+              key={imageRevision}
+              alt={isAnswerShown ? 'Answer image' : 'Question image'}
+              revision={imageRevision}
+              size={isAnswerShown ? question.answerImageSize : question.imageSize}
               code={code}
               cell={cell}
               display={!save}
               enlarge
-              onLoad={scrollAnswerIntoView}
             />
           )}
           {question.song && !isAnswerShown && (
@@ -82,27 +77,6 @@ export function OpenQuestion({ save, code, play, categoryName, question }: OpenQ
               marginSize={4}
               className="size-[clamp(9rem,30vh,16rem)] self-center rounded-lg"
             />
-          )}
-          {isAnswerShown && (
-            <div
-              ref={answer}
-              className="flex flex-col gap-4 border-t pt-8 text-[1.75em] font-bold text-blue-700 dark:text-blue-300"
-            >
-              {question.answer && <p>{question.answer}</p>}
-              {question.answerImageRevision && (
-                <QuestionImage
-                  alt="Answer image"
-                  key={question.answerImageRevision}
-                  revision={question.answerImageRevision}
-                  size={question.answerImageSize}
-                  code={code}
-                  cell={cell}
-                  display={!save}
-                  enlarge
-                  onLoad={scrollAnswerIntoView}
-                />
-              )}
-            </div>
           )}
         </div>
       </div>

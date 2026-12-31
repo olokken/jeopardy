@@ -112,7 +112,7 @@ it('shows the board and scores without the code, questions, or answers', async (
   expect(document.body.textContent).not.toMatch(/ABC234|Capital|Oslo|Stockholm/)
 })
 
-it('shows the answer only when the host asks for it', async () => {
+it('replaces the question with the answer only when the host asks for it', async () => {
   const user = await openNorway()
   expect(screen.getByText('Capital of Norway?')).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/Oslo|ABC234/)
@@ -120,6 +120,7 @@ it('shows the answer only when the host asks for it', async () => {
   await user.click(screen.getByRole('button', { name: 'Show answer' }))
 
   expect(screen.getByText('Oslo')).toBeTruthy()
+  expect(screen.queryByText('Capital of Norway?')).toBeNull()
 })
 
 it('marks a question as used when it is done', async () => {
@@ -341,7 +342,7 @@ it('asks to reload instead of showing a different image when the row has shifted
   })
 })
 
-it('loads only on open, retries, enlarges and keeps the image on answer reveal', async () => {
+it('loads only on open, retries, enlarges and hides the question image on reveal', async () => {
   const user = userEvent.setup()
   mockImageGame('retry')
   vi.mocked(getQuestionImage)
@@ -359,7 +360,7 @@ it('loads only on open, retries, enlarges and keeps the image on answer reveal',
   expect(screen.queryByRole('dialog')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Show answer' }))
   expect(screen.getByText('Oslo')).toBeTruthy()
-  expect(screen.getByAltText('Question image')).toBeTruthy()
+  expect(screen.queryByAltText('Question image')).toBeNull()
 })
 
 async function openSong() {
