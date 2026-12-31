@@ -1,7 +1,7 @@
 import { NativeSelect } from '@/components/ui/native-select'
 import { ADMIN_PAGE_SIZE } from '../../../../convex/rules'
 import { GameTable } from './game-table'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { signOut, type Summary } from '../admin.functions'
@@ -38,10 +38,13 @@ export function Dashboard({
   initialGames: Summary[]
   loadedAt: number
 }) {
-  const [removed, setRemoved] = useState<Summary[]>([])
-  const games = initialGames.filter(
-    (game) => !removed.some((item) => item.code === game.code && item.createdAt === game.createdAt),
-  )
+  const [games, setGames] = useState(initialGames)
+  const [highlighted, setHighlighted] = useState<Summary | null>(null)
+  useEffect(() => {
+    if (!highlighted) return
+    const timer = setTimeout(() => setHighlighted(null), 3000)
+    return () => clearTimeout(timer)
+  }, [highlighted])
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All boards')
   const [order, setOrder] = useState('Newest first')
@@ -103,9 +106,18 @@ export function Dashboard({
         <p className="py-12 text-center text-muted-foreground">No games found</p>
       ) : (
         <GameTable
-          key={JSON.stringify([search, filter, order, current])}
+          key={JSON.stringify([search, filter, order, current, games[0]?.code])}
           games={visible}
-          onDeleted={(targets) => setRemoved([...removed, ...targets])}
+          highlighted={highlighted}
+          onDuplicated={(copy) => {
+            setGames([copy, ...games])
+            setSearch('')
+            setFilter('All boards')
+            setOrder('Newest first')
+            setPage(1)
+            setHighlighted(copy)
+          }}
+          onDeleted={(targets) => setGames(games.filter((game) => !targets.includes(game)))}
         />
       )}
       <footer className="flex items-center justify-between gap-2 text-sm">

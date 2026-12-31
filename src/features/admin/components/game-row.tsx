@@ -8,6 +8,7 @@ import { ChevronRight, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getRows, type Game } from '@/features/game/game'
 import { inspectGame, type Summary } from '../admin.functions'
+import { DuplicateGame } from './duplicate-game'
 const dateTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Oslo',
   dateStyle: 'medium',
@@ -16,11 +17,15 @@ const dateTime = new Intl.DateTimeFormat('en-GB', {
 
 export function GameRow({
   game,
+  highlighted,
+  onDuplicated,
   selected,
   onSelect,
   onDelete,
 }: {
   game: Summary
+  highlighted: boolean
+  onDuplicated: (copy: Summary) => void
   selected: boolean
   onSelect: () => void
   onDelete: () => void
@@ -41,7 +46,10 @@ export function GameRow({
   }
   return (
     <>
-      <TableRow className="border-t hover:bg-muted/40 [&>td]:p-3">
+      <TableRow
+        data-highlighted={highlighted}
+        className="border-t hover:bg-muted/40 data-[highlighted=true]:bg-primary/15 [&>td]:p-3"
+      >
         <TableCell>
           <Checkbox
             checked={selected}
@@ -54,6 +62,7 @@ export function GameRow({
             variant="ghost"
             className="font-mono tracking-wide"
             aria-expanded={expanded}
+            autoFocus={highlighted}
             onClick={toggle}
           >
             <ChevronRight className={expanded ? 'rotate-90' : ''} />
@@ -86,7 +95,7 @@ export function GameRow({
             {loading ? (
               'Loading game…'
             ) : details ? (
-              <Details game={details} />
+              <Details game={details} onDuplicated={onDuplicated} />
             ) : (
               <p role="alert">Game unavailable. Reload the page to try again.</p>
             )}
@@ -96,7 +105,7 @@ export function GameRow({
     </>
   )
 }
-function Details({ game }: { game: Game }) {
+function Details({ game, onDuplicated }: { game: Game; onDuplicated: (copy: Summary) => void }) {
   const params = { code: game.code }
   return (
     <div className="grid gap-4">
@@ -111,6 +120,7 @@ function Details({ game }: { game: Game }) {
             Play
           </Link>
         </Button>
+        <DuplicateGame code={game.code} onDuplicated={onDuplicated} />
         {game.teams.map((team) => (
           <span className="rounded-full border bg-background px-3 py-1" key={team.id}>
             {team.name} · {team.score}

@@ -3,11 +3,12 @@ import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderPath } from '@/features/game/__tests__/render-path'
-import { loadAdmin, deleteGames, inspectGame } from '../admin.functions'
+import { loadAdmin, deleteGames, duplicateGame, inspectGame } from '../admin.functions'
 
 vi.mock('../admin.functions', () => ({
   loadAdmin: vi.fn(),
   deleteGames: vi.fn(),
+  duplicateGame: vi.fn(),
   inspectGame: vi.fn(),
   signIn: vi.fn(),
   signOut: vi.fn(),
@@ -73,6 +74,45 @@ it('expands a game to reveal answers, scores and links', async () => {
   expect(await screen.findByText('Oslo')).toBeDefined()
   expect(screen.getByText('Blue · 200')).toBeDefined()
   expect(screen.getByRole('link', { name: 'Play' }).getAttribute('href')).toBe('/games/ABC321/play')
+})
+
+it('confirms duplication, allows retry and shows the new code first in Admin', async () => {
+  const user = userEvent.setup()
+  vi.mocked(inspectGame).mockResolvedValue({
+    code: 'ABC301',
+    rowCount: 1,
+    teams: [],
+    categories: [],
+  })
+  vi.mocked(duplicateGame)
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({
+      code: 'NEW234',
+      createdAt: Date.UTC(2020, 11, 26),
+      teams: ['Team 1', 'Team 2'],
+      categories: ['History'],
+      capacity: 25,
+      filled: 1,
+      used: 0,
+    })
+  await renderPath('/admin')
+  await user.type(screen.getByRole('searchbox'), 'ABC301')
+  await user.selectOptions(screen.getByLabelText('Board status'), 'Partially filled')
+  await user.selectOptions(screen.getByLabelText('Sort by creation date'), 'Oldest first')
+  await user.click(screen.getByText('ABC301'))
+  await user.click(await screen.findByText('Duplicate'))
+  expect(screen.getByText('Duplicate game ABC301?')).toBeDefined()
+  await user.click(screen.getByText('Cancel'))
+  expect(duplicateGame).not.toHaveBeenCalled()
+  await user.click(screen.getByText('Duplicate'))
+  await user.click(screen.getByText('Duplicate game'))
+  expect(await screen.findByRole('alert')).toBeDefined()
+  await user.click(screen.getByText('Duplicate game'))
+  expect(duplicateGame).toHaveBeenCalledWith({ data: 'ABC301' })
+  expect(await screen.findByText('NEW234')).toBeDefined()
+  expect(screen.getAllByRole('row')[1]?.textContent).toContain('NEW234')
+  expect(screen.getByText('Page 1 of 2 · 22 games')).toBeDefined()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
 it('clears selection on navigation and only deletes confirmed games on the current page', async () => {
