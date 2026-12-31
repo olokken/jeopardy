@@ -16,7 +16,6 @@ interface QuestionImageProps {
   cell: Cell
   display?: boolean
   enlarge?: boolean
-  onLoad?: () => void
   revision: string | undefined
   size: ImageSize | undefined
   local?: { file: File; size: ImageSize } | undefined
@@ -31,7 +30,6 @@ export function QuestionImage({
   local,
   display,
   enlarge,
-  onLoad,
 }: QuestionImageProps) {
   const [loadedUrl, setLoadedUrl] = useState<string>()
   const [url, setUrl] = useState<string>()
@@ -114,10 +112,7 @@ export function QuestionImage({
           className={`absolute inset-0 size-full object-contain motion-safe:transition-opacity motion-safe:duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
           src={url}
           alt={alt}
-          onLoad={() => {
-            setLoadedUrl(url)
-            onLoad?.()
-          }}
+          onLoad={() => setLoadedUrl(url)}
           onError={() => {
             if (revision && !local) discardQuestionImage(revision)
             setFailed(true)
