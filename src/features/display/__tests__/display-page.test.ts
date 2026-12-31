@@ -53,6 +53,19 @@ it('follows the game from an empty board through a reveal and rankings without c
   expect(screen.getByText('200')).toBeTruthy()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.getAllByRole('button')).toHaveLength(1)
+  const instruction = 'Choose the lowest available question in each category.'
+  expect(screen.queryByText(instruction)).toBeNull()
+  push({
+    ...game,
+    requiresAscendingOrder: true,
+    rowCount: 2,
+    categories: game.categories.map((category) => ({
+      ...category,
+      questions: [...category.questions, { question: 'City?', answer: 'Paris', isUsed: false }],
+    })),
+  })
+  expect(screen.getByText(instruction)).toBeTruthy()
+  expect(screen.getByText(', locked')).toBeTruthy()
   const play = { type: 'question', id: 'first', categoryId: 'c', row: 0, revealed: false }
   push({ ...game, play })
   expect(screen.getByText('Capital?')).toBeTruthy()

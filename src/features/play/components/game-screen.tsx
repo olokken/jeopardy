@@ -63,7 +63,14 @@ export function GameScreen({ game, save }: { game: Game; save?: Save }) {
           question={question}
         />
       ) : (
-        <PlayBoard game={game} onOpen={save && open} />
+        <>
+          {game.requiresAscendingOrder && (
+            <p className="text-center font-medium">
+              Choose the lowest available question in each category.
+            </p>
+          )}
+          <PlayBoard game={game} onOpen={save && open} />
+        </>
       )}
       <Scoreboard save={save} game={game} openPoints={play ? getPoints(play.row) : null} />
     </>

@@ -76,6 +76,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('locks higher values independently and allows review of used questions', async () => {
+  const question = { question: 'Capital?', answer: 'Oslo', isUsed: false }
+  mockGame({
+    ...game,
+    requiresAscendingOrder: true,
+    categories: [
+      ...game.categories,
+      { id: 'cities', name: 'Cities', questions: [null, question, question] },
+    ],
+  })
+  await renderPath('/games/ABC234/play')
+  expect(screen.getByText('Choose the lowest available question in each category.')).toBeTruthy()
+  const button = (name: string) => screen.getByRole('button', { name })
+  expect(button('Cities for 300, locked').hasAttribute('disabled')).toBe(true)
+  for (const name of ['Cities for 200', 'Geography for 100, used', 'Geography for 300']) {
+    expect(button(name).hasAttribute('disabled')).toBe(false)
+  }
+})
+
 async function openNorway() {
   const user = userEvent.setup()
   await renderPath('/games/ABC234/play')

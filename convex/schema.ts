@@ -26,6 +26,7 @@ const question = v.object({
 })
 
 export const gameFields = {
+  requiresAscendingOrder: v.optional(v.boolean()),
   version: v.optional(v.number()),
   play: v.optional(
     v.union(

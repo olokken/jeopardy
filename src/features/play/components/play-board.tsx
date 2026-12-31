@@ -1,3 +1,5 @@
+import { LockKeyhole } from 'lucide-react'
+import { isQuestionLocked } from '../../../../convex/rules'
 import { QuestionButton } from '@/features/game/components/question-button'
 import { getPoints, getRows, type Cell, type Game } from '@/features/game/game'
 
@@ -32,14 +34,22 @@ export function PlayBoard({
           const points = getPoints(row)
           if (!question) return <div key={id} />
 
+          const locked = game.requiresAscendingOrder && isQuestionLocked(questions, row)
+          const content = (
+            <>
+              {locked && <LockKeyhole className="size-[0.55em]" aria-hidden="true" />}
+              {points}
+            </>
+          )
           const style = `h-full text-[clamp(1rem,3vw,3rem)] font-semibold tabular-nums ${question.isUsed ? 'opacity-30' : ''}`
           if (!onOpen)
             return (
               <div
                 key={id}
-                className={`${style} grid place-items-center rounded-lg ${question.isUsed ? 'border' : 'bg-primary text-primary-foreground'}`}
+                className={`${style} flex items-center justify-center gap-1.5 rounded-lg ${question.isUsed ? 'border' : 'bg-primary text-primary-foreground'} ${locked ? 'opacity-50' : ''}`}
               >
-                {points}
+                {content}
+                {locked && <span className="sr-only">, locked</span>}
               </div>
             )
           return (
@@ -49,11 +59,12 @@ export function PlayBoard({
               revision={question.imageRevision}
               key={id}
               variant={question.isUsed ? 'outline' : 'default'}
-              aria-label={`${name} for ${points}${question.isUsed ? ', used' : ''}`}
+              disabled={locked}
+              aria-label={`${name} for ${points}${question.isUsed ? ', used' : locked ? ', locked' : ''}`}
               onClick={() => onOpen({ categoryId: id, row })}
               className={style}
             >
-              {points}
+              {content}
             </QuestionButton>
           )
         }),

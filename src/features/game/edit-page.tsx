@@ -4,6 +4,7 @@ import { Reconnecting } from './components/reconnecting'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmButton } from './components/confirm-button'
 import { EditBoard } from './components/edit-board'
 import { GameLoadError } from './components/game-load-error'
@@ -12,7 +13,7 @@ import { QuestionDialog } from './components/question-dialog'
 import { SaveError } from './components/save-error'
 import { TeamEditor } from './components/team-editor'
 import { countQuestions, type Cell } from './game'
-import { resetGame } from './game.functions'
+import { resetGame, setAscendingOrder } from './game.functions'
 import { loadGame } from './load-game'
 import { useSave } from './use-save'
 
@@ -78,6 +79,30 @@ function EditPage() {
       </header>
       {hasFailed && <SaveError />}
       <div inert={isEditingBlocked || disconnected} className="flex flex-col gap-8">
+        <div className="flex items-start gap-3">
+          <Checkbox
+            id="ascending-order"
+            className="mt-1"
+            aria-describedby="ascending-description"
+            checked={game.requiresAscendingOrder ?? false}
+            onCheckedChange={(checked) => {
+              const requiresAscendingOrder = checked === true
+              save(() => setAscendingOrder({ data: { code, requiresAscendingOrder } }), {
+                update(draft) {
+                  draft.requiresAscendingOrder = requiresAscendingOrder
+                },
+              })
+            }}
+          />
+          <div>
+            <label htmlFor="ascending-order" className="text-sm font-medium">
+              Require ascending question order
+            </label>
+            <p id="ascending-description" className="text-sm text-muted-foreground">
+              Teams must choose the lowest available point value in each category.
+            </p>
+          </div>
+        </div>
         <EditBoard
           game={game}
           save={save}
