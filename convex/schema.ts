@@ -52,6 +52,10 @@ export const gameFields = {
 }
 
 export default defineSchema({
+  sharedImages: defineTable({ imageId: v.id('_storage'), references: v.number() }).index(
+    'by_image',
+    ['imageId'],
+  ),
   adminAttempts: defineTable({ failures: v.number(), until: v.number() }),
   games: defineTable(gameFields).index('by_code', ['code']),
 })

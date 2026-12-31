@@ -1,7 +1,7 @@
 import { imageSizeValidator, songValidator } from './schema'
 import { isStaticImage } from './image'
 import { v, type Infer } from 'convex/values'
-import type { Doc } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
 import { mutation, type MutationCtx } from './_generated/server'
 import { gameArgs, patchGame, requireGame } from './access'
 import { CATEGORY_LIMITS, ROW_LIMITS, nameSchema, questionSchema, willHaveImage } from './rules'
@@ -79,13 +79,40 @@ export const renameCategory = mutation({
   },
 })
 
-export async function deleteImages(ctx: MutationCtx, questions: Question[]) {
+function getSharedImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
+  return ctx.db
+    .query('sharedImages')
+    .withIndex('by_image', (q) => q.eq('imageId', imageId))
+    .unique()
+}
+
+function getImageIds(questions: Question[]) {
+  return questions
+    .flatMap((question) => [question?.imageId, question?.answerImageId])
+    .filter((id) => id !== undefined)
+}
+
+export async function retainImages(ctx: MutationCtx, questions: Question[]) {
   await Promise.all(
-    questions.map(async (question) => {
-      if (question?.answerImageId) await ctx.storage.delete(question.answerImageId)
-      if (question?.imageId) await ctx.storage.delete(question.imageId)
+    getImageIds(questions).map(async (imageId) => {
+      if (!(await ctx.db.system.get('_storage', imageId))) throw new Error('Image unavailable')
+      const shared = await getSharedImage(ctx, imageId)
+      if (shared)
+        await ctx.db.patch('sharedImages', shared._id, { references: shared.references + 1 })
+      else await ctx.db.insert('sharedImages', { imageId, references: 2 })
     }),
   )
+}
+
+async function releaseImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
+  const shared = await getSharedImage(ctx, imageId)
+  if (!shared) return ctx.storage.delete(imageId)
+  if (shared.references === 2) return ctx.db.delete('sharedImages', shared._id)
+  await ctx.db.patch('sharedImages', shared._id, { references: shared.references - 1 })
+}
+
+export async function deleteImages(ctx: MutationCtx, questions: Question[]) {
+  await Promise.all(getImageIds(questions).map((id) => releaseImage(ctx, id)))
 }
 
 export const deleteCategory = mutation({
@@ -173,7 +200,7 @@ async function updateImage(
 ) {
   if (change === undefined) return previous
   if (change && !isStaticImage(change.type, change.bytes)) throw new Error('Invalid image')
-  if (previous) await ctx.storage.delete(previous)
+  if (previous) await releaseImage(ctx, previous)
   if (!change) return undefined
   return ctx.storage.store(new Blob([change.bytes], { type: change.type }))
 }

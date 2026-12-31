@@ -45,6 +45,12 @@ export const inspectGame = createServerFn({ method: 'POST' })
     requireAdmin()
     return getGame({ data: { code: data } })
   })
+export const duplicateGame = createServerFn({ method: 'POST' })
+  .validator(gameCodeSchema)
+  .handler(async ({ data }): Promise<Summary> => {
+    requireAdmin()
+    return convex.mutation(api.games.duplicate, { serverKey: env.SERVER_KEY, code: data })
+  })
 export const deleteGames = createServerFn({ method: 'POST' })
   .validator(
     z

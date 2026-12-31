@@ -1,8 +1,9 @@
 import { v } from 'convex/values'
-import { mutation, query } from './_generated/server'
+import { mutation, query, type MutationCtx } from './_generated/server'
+import type { Doc } from './_generated/dataModel'
 import { checkServerKey, findGame, gameArgs, patchGame, requireGame, serverArgs } from './access'
 import { ADMIN_PAGE_SIZE, isQuestionLocked } from './rules'
-import { deleteImages, getRowCount } from './board'
+import { deleteImages, getRowCount, retainImages } from './board'
 import { gameFields } from './schema'
 
 // Leaves out characters that are easy to confuse when read aloud or typed: 0/O and 1/I/L.
@@ -17,28 +18,37 @@ function generateCode() {
   ).join('')
 }
 
+async function insertGame(
+  ctx: MutationCtx,
+  categories: Doc<'games'>['categories'],
+  requiresAscendingOrder = false,
+) {
+  let code = generateCode()
+  while (await findGame(ctx, code)) code = generateCode()
+  const id = await ctx.db.insert('games', {
+    code,
+    categories,
+    requiresAscendingOrder,
+    teams: Array.from({ length: NEW_TEAM_COUNT }, (_, index) => ({
+      id: crypto.randomUUID(),
+      name: `Team ${index + 1}`,
+      score: 0,
+    })),
+  })
+  return { id, code }
+}
+
 export const create = mutation({
   args: serverArgs,
   returns: v.string(),
   handler: async (ctx, { serverKey }) => {
     checkServerKey(serverKey)
-    let code = generateCode()
-    while (await findGame(ctx, code)) {
-      code = generateCode()
-    }
-    await ctx.db.insert('games', {
-      code,
-      categories: Array.from({ length: NEW_BOARD_SIZE }, (_, index) => ({
-        id: crypto.randomUUID(),
-        name: `Category ${index + 1}`,
-        questions: Array.from({ length: NEW_BOARD_SIZE }, () => null),
-      })),
-      teams: Array.from({ length: NEW_TEAM_COUNT }, (_, index) => ({
-        id: crypto.randomUUID(),
-        name: `Team ${index + 1}`,
-        score: 0,
-      })),
-    })
+    const categories = Array.from({ length: NEW_BOARD_SIZE }, (_, index) => ({
+      id: crypto.randomUUID(),
+      name: `Category ${index + 1}`,
+      questions: Array.from({ length: NEW_BOARD_SIZE }, () => null),
+    }))
+    const { code } = await insertGame(ctx, categories)
     return code
   },
 })
@@ -74,6 +84,13 @@ export const setAscendingOrder = mutation({
   },
 })
 
+function unplayedBoard(game: Doc<'games'>) {
+  return game.categories.map((category) => ({
+    ...category,
+    questions: category.questions.map((question) => question && { ...question, isUsed: false }),
+  }))
+}
+
 export const reset = mutation({
   args: gameArgs,
   returns: v.null(),
@@ -81,10 +98,7 @@ export const reset = mutation({
     const game = await requireGame(ctx, args)
     await patchGame(ctx, game, {
       play: undefined,
-      categories: game.categories.map((category) => ({
-        ...category,
-        questions: category.questions.map((question) => question && { ...question, isUsed: false }),
-      })),
+      categories: unplayedBoard(game),
       teams: game.teams.map((team) => ({ ...team, score: 0 })),
     })
     return null
@@ -93,20 +107,49 @@ export const reset = mutation({
 
 const identity = { code: v.string(), createdAt: v.number() }
 
+const summary = v.object({
+  ...identity,
+  teams: v.array(v.string()),
+  categories: v.array(v.string()),
+  capacity: v.number(),
+  filled: v.number(),
+  used: v.number(),
+})
+
+function summarize(game: Doc<'games'>) {
+  const cells = game.categories.flatMap((category) => category.questions)
+  return {
+    code: game.code,
+    createdAt: game._creationTime,
+    teams: game.teams.map((team) => team.name),
+    categories: game.categories.map((category) => category.name),
+    capacity: cells.length,
+    filled: cells.filter(Boolean).length,
+    used: cells.filter((cell) => cell?.isUsed).length,
+  }
+}
+
+export const duplicate = mutation({
+  args: gameArgs,
+  returns: summary,
+  handler: async (ctx, args) => {
+    const source = await requireGame(ctx, args)
+    await retainImages(
+      ctx,
+      source.categories.flatMap((category) => category.questions),
+    )
+    const { id } = await insertGame(ctx, unplayedBoard(source), source.requiresAscendingOrder)
+    const copy = await ctx.db.get('games', id)
+    if (!copy) throw new Error('Game unavailable')
+    return summarize(copy)
+  },
+})
+
 export const directory = query({
   args: { ...serverArgs, cursor: v.union(v.null(), v.string()) },
   returns: v.object({
     cursor: v.union(v.null(), v.string()),
-    page: v.array(
-      v.object({
-        ...identity,
-        teams: v.array(v.string()),
-        categories: v.array(v.string()),
-        capacity: v.number(),
-        filled: v.number(),
-        used: v.number(),
-      }),
-    ),
+    page: v.array(summary),
   }),
   handler: async (ctx, { serverKey, cursor }) => {
     checkServerKey(serverKey)
@@ -116,18 +159,7 @@ export const directory = query({
       .paginate({ cursor, numItems: 100, maximumBytesRead: 4_000_000 })
     return {
       cursor: batch.isDone ? null : batch.continueCursor,
-      page: batch.page.map((game) => {
-        const cells = game.categories.flatMap((category) => category.questions)
-        return {
-          code: game.code,
-          createdAt: game._creationTime,
-          teams: game.teams.map((team) => team.name),
-          categories: game.categories.map((category) => category.name),
-          capacity: cells.length,
-          filled: cells.filter(Boolean).length,
-          used: cells.filter((cell) => cell?.isUsed).length,
-        }
-      }),
+      page: batch.page.map(summarize),
     }
   },
 })

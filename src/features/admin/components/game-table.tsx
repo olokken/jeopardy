@@ -16,9 +16,13 @@ import { GameRow } from './game-row'
 
 export function GameTable({
   games,
+  highlighted,
+  onDuplicated,
   onDeleted,
 }: {
   games: Summary[]
+  highlighted: Summary | null
+  onDuplicated: (copy: Summary) => void
   onDeleted: (targets: Summary[]) => void
 }) {
   const [selected, setSelected] = useState<Summary[]>([])
@@ -71,6 +75,8 @@ export function GameTable({
             <GameRow
               key={game.code}
               game={game}
+              highlighted={highlighted === game}
+              onDuplicated={onDuplicated}
               selected={selected.includes(game)}
               onSelect={() =>
                 setSelected(

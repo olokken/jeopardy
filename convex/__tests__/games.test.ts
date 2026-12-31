@@ -222,6 +222,41 @@ it('resets scores and used questions but keeps questions and team names', async 
   expect(teams[0]).toMatchObject({ name: 'Oslo', score: 0 })
 })
 
+it('duplicates the saved board with fresh teams and independent play and edits', async () => {
+  const { t, game, getGame, getCategoryId, getTeamId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 2 }
+  const song = { trackId: '1234567890123456789012' }
+  await t.mutation(api.board.addRow, game)
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, song })
+  await t.mutation(api.board.setQuestionUsed, { ...cell, isUsed: true })
+  await t.mutation(api.games.setAscendingOrder, { ...game, requiresAscendingOrder: true })
+  await t.mutation(api.games.play, { ...game, action: { type: 'end' } })
+  const teamId = await getTeamId(0)
+  await t.mutation(api.teams.renameTeam, { ...game, teamId, name: 'Blue' })
+  await t.mutation(api.teams.setScore, { ...game, teamId, score: 700 })
+  const source = await getGame()
+  const copy = await t.mutation(api.games.duplicate, game)
+  expect(copy.code).not.toBe(game.code)
+  expect(copy).toMatchObject({ capacity: 30, filled: 1, used: 0, teams: ['Team 1', 'Team 2'] })
+  const saved = await t.query(api.games.get, { serverKey, code: copy.code })
+  expect(saved?.play).toBeUndefined()
+  expect(saved?.requiresAscendingOrder).toBe(true)
+  expect(saved?.teams).toMatchObject([
+    { name: 'Team 1', score: 0 },
+    { name: 'Team 2', score: 0 },
+  ])
+  expect(saved?.categories[0]?.questions).toEqual([
+    null,
+    null,
+    { ...norway, song, isUsed: false },
+    null,
+    null,
+    null,
+  ])
+  await t.mutation(api.board.clearQuestion, { ...cell, code: copy.code })
+  expect(await getGame()).toEqual(source)
+})
+
 it('lists newest games first and deletes only confirmed games with the server key', async () => {
   const { t, game, getGame } = await startGame()
   const second = await t.mutation(api.games.create, { serverKey })
@@ -254,6 +289,35 @@ const imageBytes = {
 }
 
 const image = { ...imageBytes, size: { width: 1, height: 1 } }
+
+it('creates no duplicate if a saved image is missing', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image, answerImage: image })
+  const id = (await getGame()).categories[0]?.questions[0]?.answerImageId
+  if (!id) throw new Error('Missing answer image')
+  await t.run((ctx) => ctx.storage.delete(id))
+  await expect(t.mutation(api.games.duplicate, game)).rejects.toThrow('Image unavailable')
+  expect((await t.query(api.games.directory, { serverKey, cursor: null })).page).toHaveLength(1)
+})
+
+it('keeps both images available through edits and deletion of earlier copies', async () => {
+  const { t, game, getCategoryId } = await startGame()
+  const cell = { ...game, categoryId: await getCategoryId(0), row: 0 }
+  await t.mutation(api.board.saveQuestion, { ...cell, ...norway, image, answerImage: image })
+  const first = await t.mutation(api.games.duplicate, game)
+  const { code } = await t.mutation(api.games.duplicate, { serverKey, code: first.code })
+  await t.mutation(api.board.clearQuestion, cell)
+  await t.mutation(api.games.remove, {
+    serverKey,
+    targets: [{ code: first.code, createdAt: first.createdAt }],
+  })
+  const question = (await t.query(api.games.get, { serverKey, code }))?.categories[0]?.questions[0]
+  for (const revision of [question?.imageRevision, question?.answerImageRevision]) {
+    if (!revision) throw new Error('Missing image revision')
+    expect(await t.mutation(api.board.getImage, { ...cell, code, revision })).toEqual(imageBytes)
+  }
+})
 
 it('saves an image alone and only reads it through its game and cell', async () => {
   const { t, game, getGame, getCategoryId } = await startGame()
