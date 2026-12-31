@@ -42,6 +42,7 @@ export function Dashboard({
   const [highlighted, setHighlighted] = useState<Summary | null>(null)
   useEffect(() => {
     if (!highlighted) return
+    document.getElementById(`game-${highlighted.code}`)?.focus()
     const timer = setTimeout(() => setHighlighted(null), 3000)
     return () => clearTimeout(timer)
   }, [highlighted])

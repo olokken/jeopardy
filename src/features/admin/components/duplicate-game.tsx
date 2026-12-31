@@ -25,13 +25,15 @@ export function DuplicateGame({
   function confirm() {
     setFailed(false)
     startDuplicate(async () => {
+      let copy: Summary
       try {
-        const copy = await duplicateGame({ data: code })
-        setOpen(false)
-        onDuplicated(copy)
+        copy = await duplicateGame({ data: code })
       } catch {
         setFailed(true)
+        return
       }
+      setOpen(false)
+      onDuplicated(copy)
     })
   }
   return (

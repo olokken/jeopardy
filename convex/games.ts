@@ -3,7 +3,7 @@ import { mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
 import { checkServerKey, findGame, gameArgs, patchGame, requireGame, serverArgs } from './access'
 import { ADMIN_PAGE_SIZE, isQuestionLocked } from './rules'
-import { deleteImages, getRowCount, retainImage } from './board'
+import { deleteImages, getRowCount, retainImages } from './board'
 import { gameFields } from './schema'
 
 // Leaves out characters that are easy to confuse when read aloud or typed: 0/O and 1/I/L.
@@ -134,10 +134,10 @@ export const duplicate = mutation({
   returns: summary,
   handler: async (ctx, args) => {
     const source = await requireGame(ctx, args)
-    const images = source.categories.flatMap((category) =>
-      category.questions.flatMap((question) => [question?.imageId, question?.answerImageId]),
+    await retainImages(
+      ctx,
+      source.categories.flatMap((category) => category.questions),
     )
-    await Promise.all(images.filter((id) => id !== undefined).map((id) => retainImage(ctx, id)))
     const { id } = await insertGame(ctx, unplayedBoard(source), source.requiresAscendingOrder)
     const copy = await ctx.db.get('games', id)
     if (!copy) throw new Error('Game unavailable')

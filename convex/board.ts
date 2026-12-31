@@ -79,34 +79,40 @@ export const renameCategory = mutation({
   },
 })
 
-function sharedImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
+function getSharedImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
   return ctx.db
     .query('sharedImages')
     .withIndex('by_image', (q) => q.eq('imageId', imageId))
     .unique()
 }
 
-export async function retainImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
-  if (!(await ctx.db.system.get('_storage', imageId))) throw new Error('Image unavailable')
-  const shared = await sharedImage(ctx, imageId)
-  if (shared) await ctx.db.patch('sharedImages', shared._id, { references: shared.references + 1 })
-  else await ctx.db.insert('sharedImages', { imageId, references: 2 })
+function getImageIds(questions: Question[]) {
+  return questions
+    .flatMap((question) => [question?.imageId, question?.answerImageId])
+    .filter((id) => id !== undefined)
+}
+
+export async function retainImages(ctx: MutationCtx, questions: Question[]) {
+  await Promise.all(
+    getImageIds(questions).map(async (imageId) => {
+      if (!(await ctx.db.system.get('_storage', imageId))) throw new Error('Image unavailable')
+      const shared = await getSharedImage(ctx, imageId)
+      if (shared)
+        await ctx.db.patch('sharedImages', shared._id, { references: shared.references + 1 })
+      else await ctx.db.insert('sharedImages', { imageId, references: 2 })
+    }),
+  )
 }
 
 async function releaseImage(ctx: MutationCtx, imageId: Id<'_storage'>) {
-  const shared = await sharedImage(ctx, imageId)
+  const shared = await getSharedImage(ctx, imageId)
   if (!shared) return ctx.storage.delete(imageId)
   if (shared.references === 2) return ctx.db.delete('sharedImages', shared._id)
   await ctx.db.patch('sharedImages', shared._id, { references: shared.references - 1 })
 }
 
 export async function deleteImages(ctx: MutationCtx, questions: Question[]) {
-  await Promise.all(
-    questions.map(async (question) => {
-      if (question?.answerImageId) await releaseImage(ctx, question.answerImageId)
-      if (question?.imageId) await releaseImage(ctx, question.imageId)
-    }),
-  )
+  await Promise.all(getImageIds(questions).map((id) => releaseImage(ctx, id)))
 }
 
 export const deleteCategory = mutation({

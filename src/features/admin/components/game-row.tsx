@@ -62,7 +62,7 @@ export function GameRow({
             variant="ghost"
             className="font-mono tracking-wide"
             aria-expanded={expanded}
-            autoFocus={highlighted}
+            id={`game-${game.code}`}
             onClick={toggle}
           >
             <ChevronRight className={expanded ? 'rotate-90' : ''} />

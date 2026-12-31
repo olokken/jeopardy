@@ -113,6 +113,10 @@ it('confirms duplication, allows retry and shows the new code first in Admin', a
   expect(screen.getAllByRole('row')[1]?.textContent).toContain('NEW234')
   expect(screen.getByText('Page 1 of 2 · 22 games')).toBeDefined()
   expect(screen.queryByRole('alertdialog')).toBeNull()
+  const search = screen.getByRole('searchbox')
+  await user.type(search, 'new')
+  expect(document.activeElement).toBe(search)
+  expect(screen.getByDisplayValue('new')).toBeDefined()
 })
 
 it('clears selection on navigation and only deletes confirmed games on the current page', async () => {
