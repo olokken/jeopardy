@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, screen, fireEvent } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { getGame } from '../game.functions'
+import { getGame, saveQuestion } from '../game.functions'
 import { renderPath } from './render-path'
 
 vi.mock('@/env/server', () => ({
@@ -69,4 +69,12 @@ it('keeps drafts through a disconnect and takes saved changes in untouched field
   expect(screen.getByDisplayValue('Bergen')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false)
   expect(screen.queryByText('Reconnecting…')).toBeNull()
+  act(() => {
+    streams[1]?.onmessage?.(
+      new MessageEvent('message', { data: JSON.stringify({ ...updated, version: 1 }) }),
+    )
+  })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('alert').textContent).toContain('changed')
+  expect(saveQuestion).not.toHaveBeenCalled()
 })

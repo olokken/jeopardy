@@ -14,8 +14,6 @@ export function isPendingId(id: string) {
 
 interface SaveOptions {
   update?: (draft: Game) => void
-  onSaved?: () => void
-  onFailed?: () => void
 }
 
 interface Change extends SaveOptions {
@@ -46,21 +44,20 @@ export function useSave(loaded: Game, disconnected: boolean) {
 
   async function flush(pending: Change[]) {
     // Keep one baseline across refreshes so an acknowledged click is never applied twice.
-    const saved: Change[] = []
+    let hasSaved = false
     while (pending[0]) {
       const next = pending[0]
       try {
         await next.request()
-        saved.push(next)
+        hasSaved = true
       } catch {
-        if (next.onFailed) next.onFailed()
-        else setHasFailed(true)
+        setHasFailed(true)
         setBatch(
           (current) =>
             current && { ...current, changes: current.changes.filter((item) => item !== next) },
         )
       }
-      if (pending.length === 1 && saved.length) {
+      if (pending.length === 1 && hasSaved) {
         try {
           await router.invalidate({ sync: true })
         } catch (cause) {
@@ -70,12 +67,10 @@ export function useSave(loaded: Game, disconnected: boolean) {
       pending.shift()
     }
     setBatch(undefined)
-    for (const item of saved) item.onSaved?.()
   }
 
   if (refreshError) throw refreshError
   const game = batch ? structuredClone(batch.base) : loaded
   for (const change of batch?.changes ?? []) change.update?.(game)
-  const isEditingBlocked = batch?.changes.some((change) => !change.update) ?? false
-  return { game, save, isSaving: !!batch, hasFailed, isEditingBlocked }
+  return { game, save, hasFailed }
 }

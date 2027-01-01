@@ -9,10 +9,12 @@ import {
   addRow,
   deleteCategory,
   deleteRow,
+  deleteTeam,
   getGame,
   getQuestionImage,
   moveCategory,
   moveQuestion,
+  renameCategory,
   renameTeam,
   resetGame,
   saveQuestion,
@@ -74,7 +76,7 @@ it('lets the editor opt into ascending question order', async () => {
   expect(setting.getAttribute('aria-checked')).toBe('false')
   await user.click(setting)
   expect(setAscendingOrder).toHaveBeenCalledWith({
-    data: { code: game.code, requiresAscendingOrder: true },
+    data: { code: game.code, requiresAscendingOrder: true, version: 0 },
   })
 })
 
@@ -101,6 +103,7 @@ it('writes a question into an empty cell', async () => {
       categoryId: 'music',
       row: 1,
       question: 'Who wrote Peer Gynt’s music?',
+      version: 0,
       answer: 'Grieg',
     },
   })
@@ -126,7 +129,7 @@ it('asks before deleting a row or category only when it has questions', async ()
   await renderPath('/games/ABC234')
 
   await user.click(screen.getByRole('button', { name: 'Delete row 200' }))
-  expect(deleteRow).toHaveBeenCalledWith({ data: { code: 'ABC234', row: 1 } })
+  expect(deleteRow).toHaveBeenCalledWith({ data: { code: 'ABC234', row: 1, version: 0 } })
 
   await user.click(screen.getByRole('button', { name: 'Delete category Geography' }))
   expect(deleteCategory).not.toHaveBeenCalled()
@@ -134,7 +137,7 @@ it('asks before deleting a row or category only when it has questions', async ()
     within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete category' }),
   )
   expect(deleteCategory).toHaveBeenCalledWith({
-    data: { code: 'ABC234', categoryId: 'geography' },
+    data: { code: 'ABC234', categoryId: 'geography', version: 0 },
   })
 })
 
@@ -151,7 +154,7 @@ it('saves a new team name and ignores a blank one', async () => {
   await user.clear(name)
   await user.type(name, 'Green{Enter}')
   expect(renameTeam).toHaveBeenCalledWith({
-    data: { code: 'ABC234', teamId: 'red', name: 'Green' },
+    data: { code: 'ABC234', teamId: 'red', name: 'Green', version: 0 },
   })
 })
 
@@ -165,7 +168,7 @@ it('resets the game only after confirmation', async () => {
     within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reset game' }),
   )
 
-  expect(resetGame).toHaveBeenCalledWith({ data: { code: 'ABC234' } })
+  expect(resetGame).toHaveBeenCalledWith({ data: { code: 'ABC234', version: 0 } })
 })
 
 it('offers to play only when there is a question', async () => {
@@ -220,7 +223,7 @@ it('shows the saved name again when renaming fails', async () => {
   await user.type(name, 'Green{Enter}')
 
   expect(screen.getByRole('alert').textContent).toContain('Could not save')
-  expect(name.value).toBe('Red')
+  expect(screen.getByLabelText<HTMLInputElement>('Name of team Red').value).toBe('Red')
 })
 
 it('offers to try again when the game cannot be loaded', async () => {
@@ -288,6 +291,33 @@ it('previews a local image and retries an image-only save without losing it', as
   expect(data?.get('question')).toBe('')
   expect(data?.get('image')).toMatchObject({ type: 'image/avif', size: 7 })
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('keeps a pending image-only clue editable after moving it', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  const upload = createDeferred<null>()
+  vi.mocked(uploadQuestion).mockReturnValueOnce(upload.promise)
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  await user.type(screen.getByLabelText('Answer'), 'Bergen')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Music for 200, image' }), {
+    key: 'ArrowUp',
+  })
+  await user.click(screen.getByRole('button', { name: 'Music for 100, image' }))
+  expect(screen.getByLabelText('Replace image')).toBeTruthy()
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  await user.type(screen.getByLabelText('Answer'), '!')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByText('Bergen!')).toBeTruthy()
+  upload.resolve(null)
+  await waitFor(() => expect(saveQuestion).toHaveBeenCalledTimes(1))
+  expect(uploadQuestion).toHaveBeenCalledTimes(1)
 })
 
 it('indicates an image without fetching it and prevents removing the only clue', async () => {
@@ -365,6 +395,7 @@ it('saves a Spotify track as the only clue', async () => {
       row: 0,
       question: '',
       answer: 'Grieg',
+      version: 0,
       song: { trackId: '0123456789abcdefghijkl' },
     },
   })
@@ -402,6 +433,7 @@ it('attaches a Spotify track without sharing tracking parameters', async () => {
       row: 0,
       question: 'Capital of Norway?',
       answer: 'Oslo',
+      version: 0,
       song: { trackId: '0123456789abcdefghijkl' },
     },
   })
@@ -567,6 +599,165 @@ function drag(
   }
 }
 
+it('queues keyboard moves behind a drop and keeps focus on the moved question', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveQuestion).mockReturnValueOnce(saving.promise)
+  await renderPath('/games/ABC234')
+  drag(
+    screen.getByRole('button', { name: 'Geography for 100' }),
+    screen.getByRole('button', { name: 'Geography for 200, empty' }),
+  )
+  const moved = screen.getByRole('button', { name: 'Geography for 200' })
+  moved.focus()
+  fireEvent.keyDown(moved, { key: 'ArrowUp' })
+  expect(document.activeElement?.textContent).toContain('Oslo')
+  expect(moveQuestion).toHaveBeenCalledTimes(1)
+  saving.resolve(null)
+  await waitFor(() =>
+    expect(moveQuestion).toHaveBeenLastCalledWith({
+      data: { code: game.code, categoryId: 'geography', row: 1, toRow: 0, version: 1 },
+    }),
+  )
+})
+
+it('moves new columns and edits new rows before creation finishes', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(addCategory).mockReturnValueOnce(saving.promise)
+  const user = userEvent.setup()
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Add category' }))
+  await user.click(screen.getByRole('button', { name: 'Add row' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move category Category 3' }), {
+    key: 'ArrowLeft',
+  })
+  expect(screen.getAllByRole('button', { name: /for 300/ })[1]?.getAttribute('aria-label')).toBe(
+    'Category 3 for 300, empty',
+  )
+  await user.click(screen.getByRole('button', { name: 'Category 3 for 300, empty' }))
+  await user.type(screen.getByLabelText('Question'), 'Capital?')
+  await user.type(screen.getByLabelText('Answer'), 'Paris')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByText('Paris')).toBeTruthy()
+  expect(addRow).not.toHaveBeenCalled()
+  saving.resolve(null)
+  await waitFor(() => expect(saveQuestion).toHaveBeenCalledTimes(1))
+  const categoryId = vi.mocked(addCategory).mock.calls[0]?.[0].data.categoryId
+  expect(categoryId).toBeTruthy()
+  expect(moveCategory).toHaveBeenCalledWith({
+    data: { code: game.code, categoryId, toIndex: 1, version: 2 },
+  })
+  expect(saveQuestion).toHaveBeenCalledWith({
+    data: {
+      code: game.code,
+      categoryId,
+      row: 2,
+      question: 'Capital?',
+      answer: 'Paris',
+      version: 3,
+    },
+  })
+})
+
+it('discards an unfinished rename when the move before it fails', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveCategory).mockImplementationOnce(async () => {
+    await saving.promise
+    throw new Error('offline')
+  })
+  await renderPath('/games/ABC234')
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move category Music' }), {
+    key: 'ArrowLeft',
+  })
+  fireEvent.change(screen.getByDisplayValue('Music'), { target: { value: 'Jazz' } })
+  saving.resolve(null)
+  await screen.findByRole('alert')
+  expect(screen.queryByDisplayValue('Jazz')).toBeNull()
+  fireEvent.blur(screen.getByDisplayValue('Music'))
+  expect(renameCategory).not.toHaveBeenCalled()
+})
+
+it('keeps a confirmed move and discards edits after a failed row change', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveQuestion).mockReturnValueOnce(saving.promise)
+  vi.mocked(addRow).mockRejectedValueOnce(new Error('Game changed'))
+  await renderPath('/games/ABC234')
+  const remote = structuredClone(game)
+  remote.categories[0]?.questions.reverse()
+  vi.mocked(getGame).mockResolvedValue({ ...remote, version: 2, requiresAscendingOrder: true })
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 100' }), { key: 'ArrowDown' })
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 200' }), { key: 'ArrowDown' })
+  expect(screen.getByRole('button', { name: 'Geography for 300' }).textContent).toContain('Oslo')
+  saving.resolve(null)
+  await screen.findByRole('alert')
+  expect(screen.getByRole('button', { name: 'Geography for 200' }).textContent).toContain('Oslo')
+  expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true')
+  expect(moveQuestion).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 200' }), { key: 'ArrowUp' })
+  expect(moveQuestion).toHaveBeenLastCalledWith({
+    data: { code: game.code, categoryId: 'geography', row: 1, toRow: 0, version: 2 },
+  })
+})
+
+it('keeps the confirmed team deletion visible if the refresh fails', async () => {
+  vi.mocked(getGame).mockResolvedValueOnce({
+    ...game,
+    teams: [...game.teams, { id: 'green', name: 'Green', score: 0 }],
+  })
+  await renderPath('/games/ABC234')
+  vi.mocked(getGame).mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete team Red' }))
+  await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByDisplayValue('Red')).toBeNull()
+  expect(deleteTeam).toHaveBeenCalledTimes(1)
+})
+
+it('retries a failed refresh without resending or reporting a confirmed move as failed', async () => {
+  await renderPath('/games/ABC234')
+  vi.mocked(getGame)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ ...game, version: 1, categories: [...game.categories].reverse() })
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move category Music' }), {
+    key: 'ArrowLeft',
+  })
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.getAllByRole('button', { name: /for 100/ })[1]?.textContent).toContain('Oslo')
+  fireEvent.click(retry)
+  await screen.findByRole('link', { name: 'Play' })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(moveCategory).toHaveBeenCalledTimes(1)
+})
+
+it('discards later edits on conflict and blocks editing until retry succeeds', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveCategory).mockImplementationOnce(async () => {
+    await saving.promise
+    throw new Error('Game changed')
+  })
+  await renderPath('/games/ABC234')
+  vi.mocked(getGame)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ ...game, version: 1, requiresAscendingOrder: true })
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move category Music' }), {
+    key: 'ArrowLeft',
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.getByText('300')).toBeTruthy()
+  saving.resolve(null)
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByText('300')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.queryByText('300')).toBeNull()
+  fireEvent.click(retry)
+  await waitFor(() =>
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true'),
+  )
+  expect(addRow).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.getByText('300')).toBeTruthy()
+  expect(addRow).toHaveBeenCalledTimes(1)
+})
+
 it('moves a column when its handle is dropped on another category name', async () => {
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Move category Music' })
@@ -592,21 +783,37 @@ it('keeps the category order if saving a move fails', async () => {
 })
 
 it('moves a question to the dropped point value and keeps it there after refresh', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveQuestion).mockReturnValueOnce(saving.promise)
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Geography for 100' })
   const target = screen.getByRole('button', { name: 'Geography for 200, empty' })
   const saved = structuredClone(game)
+  saved.version = 1
   saved.categories[0]?.questions.reverse()
   vi.mocked(getGame).mockResolvedValue(saved)
 
-  drag(source, target)
-
-  expect(moveQuestion).toHaveBeenCalledWith({
-    data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
-  })
-  const moved = await screen.findByRole('button', { name: 'Geography for 200' })
-  expect(within(moved).getByText('Oslo')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Geography for 100, empty' })).toBeTruthy()
+  const animate = vi.fn()
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+  Object.defineProperty(HTMLElement.prototype, 'animate', { value: animate, configurable: true })
+  try {
+    drag(source, target)
+    expect(moveQuestion).toHaveBeenCalledWith({
+      data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
+    })
+    const moved = screen.getByRole('button', { name: 'Geography for 200' })
+    expect(within(moved).getByText('Oslo')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Geography for 100, empty' })).toBeTruthy()
+    expect(animate.mock.contexts.filter((node) => node === moved)).toHaveLength(1)
+    animate.mockClear()
+    saving.resolve(null)
+    await screen.findByRole('link', { name: 'Play' })
+    expect(screen.getByRole('button', { name: 'Geography for 200' })).toBe(moved)
+    expect(animate).not.toHaveBeenCalled()
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'animate', original)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+  }
 })
 
 it('ignores drops in another category and keeps the question if saving fails', async () => {
@@ -619,7 +826,9 @@ it('ignores drops in another category and keeps the question if saving fails', a
 
   drag(source, screen.getByRole('button', { name: 'Geography for 200, empty' }))
   expect((await screen.findByRole('alert')).textContent).toContain('Could not save')
-  expect(within(source).getByText('Oslo')).toBeTruthy()
+  expect(
+    within(screen.getByRole('button', { name: 'Geography for 100' })).getByText('Oslo'),
+  ).toBeTruthy()
 })
 
 it('cancels a question drag with Escape and supports moving by keyboard', async () => {

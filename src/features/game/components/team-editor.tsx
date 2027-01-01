@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { findTeam, type Game } from '../game'
 import { addTeam, deleteTeam, renameTeam } from '../game.functions'
-import { pendingId, isPendingId, type Save } from '../use-save'
+import { pendingId, isPendingId } from '../use-save'
+import type { EditorSave } from '../use-editor-save'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
@@ -14,7 +15,7 @@ export function TeamEditor({
   isSaving,
 }: {
   game: Game
-  save: Save
+  save: EditorSave
   isSaving: boolean
 }) {
   const { code, teams } = game
@@ -35,12 +36,15 @@ export function TeamEditor({
                 maxLength={NAME_MAX_LENGTH}
                 isValid={(value) => nameSchema.safeParse(value).success}
                 onSave={(value) =>
-                  save(() => renameTeam({ data: { code, teamId: id, name: value } }), {
-                    update(draft) {
-                      const team = findTeam(draft, id)
-                      if (team) team.name = value
+                  save(
+                    (version) => renameTeam({ data: { code, teamId: id, name: value, version } }),
+                    {
+                      update(draft) {
+                        const team = findTeam(draft, id)
+                        if (team) team.name = value
+                      },
                     },
-                  })
+                  )
                 }
               />
               <ConfirmButton
@@ -52,7 +56,13 @@ export function TeamEditor({
                 description={`This also deletes their score of ${score}.`}
                 action="Delete team"
                 needsConfirmation={score !== 0}
-                onConfirm={() => save(() => deleteTeam({ data: { code, teamId: id } }))}
+                onConfirm={() =>
+                  save((version) => deleteTeam({ data: { code, teamId: id, version } }), {
+                    update(draft) {
+                      draft.teams = draft.teams.filter((team) => team.id !== id)
+                    },
+                  })
+                }
               >
                 <Trash2Icon />
               </ConfirmButton>
@@ -63,7 +73,7 @@ export function TeamEditor({
           variant="outline"
           disabled={teams.length >= TEAM_LIMITS.max}
           onClick={() => {
-            save(() => addTeam({ data: { code } }), {
+            save((version) => addTeam({ data: { code, version } }), {
               update({ teams }) {
                 teams.push({
                   id: pendingId(teams.length),

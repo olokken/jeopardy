@@ -3,7 +3,7 @@ import { v } from 'convex/values'
 import { env, mutation, type MutationCtx, type QueryCtx } from './_generated/server'
 
 export const serverArgs = { serverKey: v.string() }
-export const gameArgs = { ...serverArgs, code: v.string() }
+export const gameArgs = { ...serverArgs, code: v.string(), version: v.optional(v.number()) }
 
 export function checkServerKey(serverKey: string) {
   if (serverKey !== env.SERVER_KEY) throw new Error('Wrong server key')
@@ -18,11 +18,12 @@ export async function findGame(ctx: QueryCtx, code: string) {
 
 export async function requireGame(
   ctx: QueryCtx,
-  { serverKey, code }: { serverKey: string; code: string },
+  { serverKey, code, version }: { serverKey: string; code: string; version?: number },
 ) {
   checkServerKey(serverKey)
   const game = await findGame(ctx, code)
   if (!game) throw new Error('No game has this code')
+  if (version !== undefined && version !== (game.version ?? 0)) throw new Error('Game changed')
   return game
 }
 

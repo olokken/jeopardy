@@ -45,15 +45,17 @@ function updateQuestion(
 }
 
 export const addCategory = mutation({
-  args: gameArgs,
+  args: { ...gameArgs, categoryId: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const game = await requireGame(ctx, args)
     const { categories } = game
     if (categories.length >= CATEGORY_LIMITS.max) throw new Error('Too many categories')
 
+    const id = args.categoryId ?? crypto.randomUUID()
+    if (categories.some((category) => category.id === id)) throw new Error('Duplicate category')
     const category = {
-      id: crypto.randomUUID(),
+      id,
       name: `Category ${categories.length + 1}`,
       questions: Array.from({ length: getRowCount(categories) }, () => null),
     }
@@ -67,7 +69,6 @@ export const moveCategory = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const game = await requireGame(ctx, args)
-    if ((game.version ?? 0) !== args.version) throw new Error('Game changed')
     const { categoryId, toIndex } = args
     const category = game.categories.find(({ id }) => id === categoryId)
     if (!category || !game.categories[toIndex]) throw new Error('No such category')
@@ -298,7 +299,6 @@ export const moveQuestion = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const game = await requireGame(ctx, args)
-    if ((game.version ?? 0) !== args.version) throw new Error('Game changed')
     const { categories, play } = game
     const { categoryId, row, toRow } = args
     checkRow(categories, row)

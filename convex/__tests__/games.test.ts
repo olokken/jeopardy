@@ -487,6 +487,18 @@ it('shares play state and ignores actions from a previous opening', async () => 
   expect((await getGame()).teams[0]?.score).toBe(0)
 })
 
+it('keeps the editor category ID and rejects stale edits after creation', async () => {
+  const { t, game, getGame, getCategoryId } = await startGame()
+  const version = (await getGame()).version
+  const categoryId = crypto.randomUUID()
+  await expect(
+    t.mutation(api.board.addCategory, { ...game, categoryId: await getCategoryId(0) }),
+  ).rejects.toThrow('Duplicate category')
+  await t.mutation(api.board.addCategory, { ...game, categoryId, version })
+  expect((await getGame()).categories.at(-1)?.id).toBe(categoryId)
+  await expect(t.mutation(api.board.addRow, { ...game, version })).rejects.toThrow('Game changed')
+})
+
 it('moves whole categories in either direction and rejects stale moves', async () => {
   const { t, game, getGame, getCategoryId } = await startGame()
   const categoryId = await getCategoryId(2)
