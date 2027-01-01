@@ -23,7 +23,7 @@ import {
   type Question,
 } from '../game'
 import { clearQuestion, saveQuestion, uploadQuestion } from '../game.functions'
-import type { Save } from '../use-save'
+import type { EditorSave } from '../use-editor-save'
 import { prepareImage } from '../question-image'
 import { QuestionImage } from './question-image'
 import { SaveError } from './save-error'
@@ -31,7 +31,7 @@ import { SaveError } from './save-error'
 interface QuestionDialogProps {
   disconnected: boolean
   active: boolean
-  save: Save
+  save: EditorSave
   game: Game
   cell: Cell
   onClose: () => void
@@ -117,8 +117,8 @@ export function QuestionDialog({
     setStatus('saving')
     setFields({ question, answer, link: typeof link === 'string' ? link : '' })
     save(
-      () => {
-        const input = { code: game.code, ...cell, question, answer }
+      (version) => {
+        const input = { code: game.code, ...cell, question, answer, version }
         if (!image && !answerImage)
           return saveQuestion({
             data: {
@@ -167,7 +167,11 @@ export function QuestionDialog({
   function handleClear() {
     if (busy) return
     setStatus('clearing')
-    save(() => clearQuestion({ data: { code: game.code, ...cell } }), {
+    save((version) => clearQuestion({ data: { code: game.code, ...cell, version } }), {
+      update(draft) {
+        const target = findCategory(draft, cell.categoryId)
+        if (target) target.questions[cell.row] = null
+      },
       onSaved: onClose,
       onFailed: () => setStatus('failed'),
     })
@@ -177,7 +181,7 @@ export function QuestionDialog({
     if (!isClearing) onClose()
   }
 
-  if (!active || status === 'saving') return null
+  if (!active || status === 'saving' || isClearing) return null
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>

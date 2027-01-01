@@ -11,10 +11,15 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
-import { horizontalListSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
+import {
+  arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  useSortable,
+} from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CATEGORY_LIMITS, NAME_MAX_LENGTH, ROW_LIMITS, nameSchema } from '../../../../convex/rules'
 import { Button } from '@/components/ui/button'
 import { findCategory, getPoints, getRows, type Category, type Cell, type Game } from '../game'
@@ -27,28 +32,18 @@ import {
   moveQuestion,
   renameCategory,
 } from '../game.functions'
-import { pendingId, isPendingId, type Save } from '../use-save'
+import type { EditorSave } from '../use-editor-save'
 import { QuestionButton } from './question-button'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
 interface EditBoardProps {
   game: Game
-  save: Save
-  savedRows: number
-  dialogs: Cell[]
-  isSaving: boolean
+  save: EditorSave
   onOpenCell: (cell: Cell) => void
 }
 
-export function EditBoard({
-  game,
-  save,
-  isSaving,
-  savedRows,
-  dialogs,
-  onOpenCell,
-}: EditBoardProps) {
+export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
   const { code, categories, rowCount } = game
   const contextId = useId()
   const sensors = useSensors(
@@ -60,10 +55,43 @@ export function EditBoard({
     row: number | undefined
     version: number
   }>()
-  const canDrag = !isSaving && dialogs.length === 0
-  const canMove = canDrag && rowCount > 1
-  const canMoveCategory = canDrag && categories.length > 1
+  const canMove = rowCount > 1
+  const canMoveCategory = categories.length > 1
   const version = game.version ?? 0
+  const grid = useRef<HTMLDivElement>(null)
+  const move = useRef<
+    { from: string; to: string; delta?: DragEndEvent['delta'] } | Map<HTMLElement, number> | null
+  >(null)
+
+  useLayoutEffect(() => {
+    const action = move.current
+    if (!action || !grid.current) return
+    move.current = null
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const timing = { duration: 150, easing: 'ease-out' }
+    if (action instanceof Map) {
+      if (reducedMotion) return
+      for (const [cell, left] of action) {
+        const offset = left - cell.offsetLeft
+        if (offset)
+          cell.animate?.([{ transform: `translateX(${offset}px)` }, { transform: 'none' }], timing)
+      }
+      return
+    }
+    const cells = Array.from(grid.current.querySelectorAll<HTMLButtonElement>('[data-cell]'))
+    const source = cells.find((cell) => cell.dataset.cell === action.from)
+    const target = cells.find((cell) => cell.dataset.cell === action.to)
+    if (!source || !target) return
+    if (!action.delta) target.focus()
+    if (reducedMotion) return
+    const offset = source.offsetTop - target.offsetTop
+    const { x, y } = action.delta ?? { x: 0, y: 0 }
+    target.animate?.(
+      [{ transform: `translate(${x}px,${offset + y}px)` }, { transform: 'none' }],
+      timing,
+    )
+    source.animate?.([{ transform: `translateY(${-offset}px)` }, { transform: 'none' }], timing)
+  }, [version])
 
   function startDrag({ active }: DragStartEvent) {
     const category = categories.find(({ id }) => id === active.data.current?.categoryId)
@@ -71,29 +99,48 @@ export function EditBoard({
     if (category) setDrag({ category, version, row: typeof row === 'number' ? row : undefined })
   }
 
-  function reorder(categoryId: string, toIndex: number, version: number) {
+  function reorder(categoryId: string, toIndex: number) {
     if (!canMoveCategory || !categories[toIndex] || categories[toIndex].id === categoryId) return
-    save(() => moveCategory({ data: { code, categoryId, toIndex, version } }))
+    const cells = grid.current?.querySelectorAll<HTMLElement>('[data-cell]')
+    if (cells) move.current = new Map(Array.from(cells, (cell) => [cell, cell.offsetLeft]))
+    save((version) => moveCategory({ data: { code, categoryId, toIndex, version } }), {
+      update(draft) {
+        const from = draft.categories.findIndex((category) => category.id === categoryId)
+        draft.categories = arrayMove(draft.categories, from, toIndex)
+      },
+    })
   }
 
-  function swap(categoryId: string, row: number, toRow: number, version: number) {
-    if (!canMove || row === toRow || toRow < 0 || toRow >= savedRows) return
-    save(() => moveQuestion({ data: { code, categoryId, row, toRow, version } }))
+  function swap(categoryId: string, row: number, toRow: number, delta?: DragEndEvent['delta']) {
+    if (!canMove || row === toRow || toRow < 0 || toRow >= rowCount) return
+    move.current = {
+      from: `${categoryId}:${row}`,
+      to: `${categoryId}:${toRow}`,
+      ...(delta && { delta }),
+    }
+    save((version) => moveQuestion({ data: { code, categoryId, row, toRow, version } }), {
+      update(draft) {
+        const questions = findCategory(draft, categoryId)?.questions
+        if (!questions) return
+        const current = questions[row] ?? null
+        questions[row] = questions[toRow] ?? null
+        questions[toRow] = current
+      },
+    })
   }
 
-  function endDrag({ over }: DragEndEvent) {
+  function endDrag({ over, delta }: DragEndEvent) {
     setDrag(undefined)
-    if (!drag || !over) return
-    const { category, row, version } = drag
+    if (!drag || !over || drag.version !== version) return
+    const { category, row } = drag
     if (row === undefined) {
       reorder(
         category.id,
         categories.findIndex(({ id }) => id === over.id),
-        version,
       )
     } else if (over.data.current?.categoryId === category.id) {
       const toRow: unknown = over.data.current.row
-      if (typeof toRow === 'number') swap(category.id, row, toRow, version)
+      if (typeof toRow === 'number') swap(category.id, row, toRow, delta)
     }
   }
 
@@ -117,6 +164,7 @@ export function EditBoard({
       >
         <div className="-m-1 overflow-x-auto p-1">
           <div
+            ref={grid}
             className="grid gap-2"
             style={{ gridTemplateColumns: `auto repeat(${categories.length}, minmax(10rem, 1fr))` }}
           >
@@ -130,22 +178,25 @@ export function EditBoard({
                   showHandle={categories.length > 1}
                   disabled={!canMoveCategory || drag?.row !== undefined}
                   onMove={(offset) => {
-                    if (!drag) reorder(id, index + offset, version)
+                    if (!drag) reorder(id, index + offset)
                   }}
                 >
                   <EditableValue
-                    disabled={isPendingId(id)}
                     label={`Name of category ${name}`}
                     value={name}
                     maxLength={NAME_MAX_LENGTH}
                     isValid={(value) => nameSchema.safeParse(value).success}
                     onSave={(value) =>
-                      save(() => renameCategory({ data: { code, categoryId: id, name: value } }), {
-                        update(draft) {
-                          const category = findCategory(draft, id)
-                          if (category) category.name = value
+                      save(
+                        (version) =>
+                          renameCategory({ data: { code, categoryId: id, name: value, version } }),
+                        {
+                          update(draft) {
+                            const category = findCategory(draft, id)
+                            if (category) category.name = value
+                          },
                         },
-                      })
+                      )
                     }
                     className="font-medium"
                   />
@@ -153,12 +204,23 @@ export function EditBoard({
                     variant="ghost"
                     size="icon"
                     aria-label={`Delete category ${name}`}
-                    disabled={isSaving || categories.length <= CATEGORY_LIMITS.min}
+                    disabled={categories.length <= CATEGORY_LIMITS.min}
                     title={`Delete ${name}?`}
                     description="This also deletes the questions in the category."
                     action="Delete category"
                     needsConfirmation={questions.some((question) => question !== null)}
-                    onConfirm={() => save(() => deleteCategory({ data: { code, categoryId: id } }))}
+                    onConfirm={() =>
+                      save(
+                        (version) => deleteCategory({ data: { code, categoryId: id, version } }),
+                        {
+                          update(draft) {
+                            draft.categories = draft.categories.filter(
+                              (category) => category.id !== id,
+                            )
+                          },
+                        },
+                      )
+                    }
                   >
                     <Trash2Icon />
                   </ConfirmButton>
@@ -173,12 +235,19 @@ export function EditBoard({
                     variant="ghost"
                     size="icon"
                     aria-label={`Delete row ${getPoints(row)}`}
-                    disabled={isSaving || rowCount <= ROW_LIMITS.min}
+                    disabled={rowCount <= ROW_LIMITS.min}
                     title={`Delete the ${getPoints(row)} row?`}
                     description="This also deletes the questions in the row. The rows below move up and are worth 100 less."
                     action="Delete row"
                     needsConfirmation={categories.some(({ questions }) => questions[row])}
-                    onConfirm={() => save(() => deleteRow({ data: { code, row } }))}
+                    onConfirm={() =>
+                      save((version) => deleteRow({ data: { code, row, version } }), {
+                        update(draft) {
+                          draft.rowCount--
+                          for (const category of draft.categories) category.questions.splice(row, 1)
+                        },
+                      })
+                    }
                   >
                     <Trash2Icon />
                   </ConfirmButton>
@@ -187,11 +256,6 @@ export function EditBoard({
                   <EditCell
                     code={code}
                     key={category.id}
-                    disabled={
-                      isPendingId(category.id) ||
-                      row >= savedRows ||
-                      dialogs.some((cell) => cell.categoryId === category.id && cell.row === row)
-                    }
                     canMove={canMove}
                     canDrop={
                       drag?.row !== undefined &&
@@ -199,7 +263,7 @@ export function EditBoard({
                       drag.row !== row
                     }
                     onMove={(offset) => {
-                      if (!drag) swap(category.id, row, row + offset, version)
+                      if (!drag) swap(category.id, row, row + offset)
                     }}
                     category={category}
                     row={row}
@@ -225,7 +289,7 @@ export function EditBoard({
           variant="outline"
           disabled={rowCount >= ROW_LIMITS.max}
           onClick={() =>
-            save(() => addRow({ data: { code } }), {
+            save((version) => addRow({ data: { code, version } }), {
               update(draft) {
                 draft.rowCount++
                 for (const category of draft.categories) category.questions.push(null)
@@ -239,10 +303,11 @@ export function EditBoard({
           variant="outline"
           disabled={categories.length >= CATEGORY_LIMITS.max}
           onClick={() => {
-            save(() => addCategory({ data: { code } }), {
+            const categoryId = crypto.randomUUID()
+            save((version) => addCategory({ data: { code, version, categoryId } }), {
               update({ categories, rowCount }) {
                 categories.push({
-                  id: pendingId(categories.length),
+                  id: categoryId,
                   name: `Category ${categories.length + 1}`,
                   questions: Array.from({ length: rowCount }, () => null),
                 })
@@ -309,7 +374,6 @@ function CategoryHeader({ id, name, showHandle, disabled, onMove, children }: Ca
 
 interface EditCellProps {
   code: string
-  disabled: boolean
   category: Category
   row: number
   onOpen: () => void
@@ -318,16 +382,7 @@ interface EditCellProps {
   onMove: (offset: number) => void
 }
 
-function EditCell({
-  disabled,
-  code,
-  category,
-  row,
-  onOpen,
-  canMove,
-  canDrop,
-  onMove,
-}: EditCellProps) {
+function EditCell({ code, category, row, onOpen, canMove, canDrop, onMove }: EditCellProps) {
   const question = category.questions[row]
   const label = `${category.name} for ${getPoints(row)}`
 
@@ -340,12 +395,12 @@ function EditCell({
   } = useDraggable({
     id,
     data,
-    disabled: !canMove || disabled || !question,
+    disabled: !canMove || !question,
   })
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id,
     data,
-    disabled: disabled || !canDrop,
+    disabled: !canDrop,
   })
 
   if (!question) {
@@ -355,7 +410,7 @@ function EditCell({
         data-drop-target={isOver || undefined}
         variant="outline"
         aria-label={`${label}, empty`}
-        disabled={disabled}
+        data-cell={id}
         onClick={onOpen}
         className="h-auto min-h-20 data-drop-target:ring-2 data-drop-target:ring-primary/40 border-dashed text-muted-foreground"
       >
@@ -374,7 +429,7 @@ function EditCell({
       }}
       {...listeners}
       data-drop-target={isOver || undefined}
-      data-movable={(canMove && !disabled) || undefined}
+      data-movable={canMove || undefined}
       data-dragging={isDragging || undefined}
       onKeyDown={(event) => {
         if (!canMove || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
@@ -386,7 +441,7 @@ function EditCell({
       revision={question.imageRevision}
       variant="outline"
       aria-label={media ? `${label}, ${media.toLowerCase()}` : label}
-      disabled={disabled}
+      data-cell={id}
       onClick={onOpen}
       className="h-auto min-h-20 data-drop-target:ring-2 data-drop-target:ring-primary/40 data-movable:cursor-grab data-dragging:opacity-25 flex-col items-start justify-start gap-1 p-2 text-left wrap-anywhere whitespace-normal"
     >

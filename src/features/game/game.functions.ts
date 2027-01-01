@@ -9,7 +9,8 @@ import { convex } from '@/lib/convex.server'
 import { gameCodeSchema, liveGameSchema, cellSchema as positionSchema, type Game } from './game'
 
 const gameSchema = z.object({ code: gameCodeSchema })
-const categorySchema = gameSchema.extend({ categoryId: z.string() })
+const editSchema = gameSchema.extend({ version: z.int().min(0) })
+const categorySchema = editSchema.extend({ categoryId: z.string() })
 const cellSchema = categorySchema.extend({ row: z.int().min(0) })
 const teamSchema = gameSchema.extend({ teamId: z.string() })
 
@@ -45,28 +46,28 @@ export const playGame = createServerFn({ method: 'POST' })
   )
 
 export const setAscendingOrder = createServerFn({ method: 'POST' })
-  .validator(gameSchema.extend({ requiresAscendingOrder: z.boolean() }))
+  .validator(editSchema.extend({ requiresAscendingOrder: z.boolean() }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.games.setAscendingOrder, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const resetGame = createServerFn({ method: 'POST' })
-  .validator(gameSchema)
+  .validator(editSchema)
   .handler(
     async ({ data }) =>
       await convex.mutation(api.games.reset, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const addCategory = createServerFn({ method: 'POST' })
-  .validator(gameSchema)
+  .validator(editSchema.extend({ categoryId: z.uuid() }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.addCategory, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const moveCategory = createServerFn({ method: 'POST' })
-  .validator(categorySchema.extend({ toIndex: z.int().min(0), version: z.int().min(0) }))
+  .validator(categorySchema.extend({ toIndex: z.int().min(0) }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.moveCategory, { ...data, serverKey: env.SERVER_KEY }),
@@ -87,21 +88,21 @@ export const deleteCategory = createServerFn({ method: 'POST' })
   )
 
 export const addRow = createServerFn({ method: 'POST' })
-  .validator(gameSchema)
+  .validator(editSchema)
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.addRow, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const deleteRow = createServerFn({ method: 'POST' })
-  .validator(gameSchema.extend({ row: z.int().min(0) }))
+  .validator(editSchema.extend({ row: z.int().min(0) }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.deleteRow, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const getQuestionImage = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend({ revision: z.string() }))
+  .validator(cellSchema.omit({ version: true }).extend({ revision: z.string() }))
   .handler(async ({ data }) => {
     const image = await convex.mutation(api.board.getImage, { ...data, serverKey: env.SERVER_KEY })
     if (!image) return new Response(null, { status: 409 })
@@ -135,6 +136,7 @@ export const uploadQuestion = createServerFn({ method: 'POST' })
       .extend({
         trackId: z.string().optional(),
         row: z.coerce.number().int().min(0),
+        version: z.coerce.number().int().min(0),
         image: imageChangeSchema,
         answerImage: imageChangeSchema,
       })
@@ -153,7 +155,7 @@ export const uploadQuestion = createServerFn({ method: 'POST' })
   })
 
 export const moveQuestion = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend({ toRow: z.int().min(0), version: z.int().min(0) }))
+  .validator(cellSchema.extend({ toRow: z.int().min(0) }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.moveQuestion, { ...data, serverKey: env.SERVER_KEY }),
@@ -167,28 +169,28 @@ export const clearQuestion = createServerFn({ method: 'POST' })
   )
 
 export const setQuestionUsed = createServerFn({ method: 'POST' })
-  .validator(cellSchema.extend({ id: z.string(), isUsed: z.boolean() }))
+  .validator(cellSchema.omit({ version: true }).extend({ id: z.string(), isUsed: z.boolean() }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.setQuestionUsed, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const addTeam = createServerFn({ method: 'POST' })
-  .validator(gameSchema)
+  .validator(editSchema)
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.addTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const renameTeam = createServerFn({ method: 'POST' })
-  .validator(teamSchema.extend({ name: nameSchema }))
+  .validator(teamSchema.extend({ version: editSchema.shape.version, name: nameSchema }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.renameTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const deleteTeam = createServerFn({ method: 'POST' })
-  .validator(teamSchema)
+  .validator(teamSchema.extend({ version: editSchema.shape.version }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.deleteTeam, { ...data, serverKey: env.SERVER_KEY }),

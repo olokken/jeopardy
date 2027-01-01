@@ -10,12 +10,11 @@ import { EditBoard } from './components/edit-board'
 import { GameLoadError } from './components/game-load-error'
 import { GameNotFound } from './components/game-not-found'
 import { QuestionDialog } from './components/question-dialog'
-import { SaveError } from './components/save-error'
 import { TeamEditor } from './components/team-editor'
 import { countQuestions, type Cell } from './game'
 import { resetGame, setAscendingOrder } from './game.functions'
 import { loadGame } from './load-game'
-import { useSave } from './use-save'
+import { useEditorSave } from './use-editor-save'
 
 export const Route = createFileRoute('/games/$code')({
   loader: ({ params }) => loadGame(params.code),
@@ -26,8 +25,17 @@ export const Route = createFileRoute('/games/$code')({
 
 function EditPage() {
   const { game: loaded, disconnected } = useLiveGame(Route.useLoaderData())
-  const { game, save, isSaving, hasFailed, isEditingBlocked } = useSave(loaded, disconnected)
-  const [dialogs, setDialogs] = useState<Cell[]>([])
+  const [dialogs, setDialogs] = useState<{ cell: Cell; id: string }[]>([])
+  const {
+    game,
+    save,
+    isSaving,
+    hasFailed,
+    isEditingBlocked,
+    retry,
+    externalVersion,
+    hasRemoteChange,
+  } = useEditorSave(loaded, disconnected, () => setDialogs([]))
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
   const cellCount = categories.length * rowCount
@@ -56,15 +64,15 @@ function EditPage() {
           <ConfirmButton
             variant="outline"
             size="lg"
-            disabled={isSaving || disconnected}
+            disabled={isSaving || disconnected || isEditingBlocked}
             title="Reset this game?"
             description="All scores go back to zero and every question can be played again. Questions and team names stay."
             action="Reset game"
-            onConfirm={() => save(() => resetGame({ data: { code } }))}
+            onConfirm={() => save((version) => resetGame({ data: { code, version } }))}
           >
             Reset game
           </ConfirmButton>
-          {questionCount > 0 && !isSaving ? (
+          {questionCount > 0 && !isSaving && !isEditingBlocked ? (
             <Button asChild size="lg">
               <Link to="/games/$code/play" params={{ code }}>
                 Play
@@ -77,8 +85,25 @@ function EditPage() {
           )}
         </div>
       </header>
-      {hasFailed && <SaveError />}
-      <div inert={isEditingBlocked || disconnected} className="flex flex-col gap-8">
+      {hasFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not save the change. Unsaved changes were discarded and the latest game was loaded.
+        </p>
+      )}
+      {retry && (
+        <div role="alert">
+          Could not reload the game. Some changes may not have been saved. Editing is paused.{' '}
+          <Button onClick={retry}>Retry</Button>
+        </div>
+      )}
+      {!hasFailed && hasRemoteChange && (
+        <p role="alert">The game changed on another device. The latest board is shown.</p>
+      )}
+      <div
+        key={externalVersion}
+        inert={isEditingBlocked || disconnected}
+        className="flex flex-col gap-8"
+      >
         <div className="flex items-start gap-3">
           <Checkbox
             id="ascending-order"
@@ -87,11 +112,14 @@ function EditPage() {
             checked={game.requiresAscendingOrder ?? false}
             onCheckedChange={(checked) => {
               const requiresAscendingOrder = checked === true
-              save(() => setAscendingOrder({ data: { code, requiresAscendingOrder } }), {
-                update(draft) {
-                  draft.requiresAscendingOrder = requiresAscendingOrder
+              save(
+                (version) => setAscendingOrder({ data: { code, requiresAscendingOrder, version } }),
+                {
+                  update(draft) {
+                    draft.requiresAscendingOrder = requiresAscendingOrder
+                  },
                 },
-              })
+              )
             }}
           />
           <div>
@@ -106,22 +134,22 @@ function EditPage() {
         <EditBoard
           game={game}
           save={save}
-          isSaving={isSaving}
-          savedRows={loaded.rowCount}
-          dialogs={dialogs}
-          onOpenCell={(cell) => setDialogs((current) => [...current, cell])}
+          onOpenCell={(cell) => {
+            const dialog = { cell, id: crypto.randomUUID() }
+            setDialogs((current) => [...current, dialog])
+          }}
         />
         <TeamEditor game={game} save={save} isSaving={isSaving} />
       </div>
-      {dialogs.map((cell) => (
+      {dialogs.map((dialog) => (
         <QuestionDialog
-          disconnected={disconnected}
-          key={cell.categoryId + ':' + cell.row}
+          disconnected={disconnected || isEditingBlocked}
+          key={dialog.id}
           game={game}
-          cell={cell}
+          cell={dialog.cell}
           save={save}
-          active={dialogs.at(-1) === cell}
-          onClose={() => setDialogs((current) => current.filter((other) => other !== cell))}
+          active={dialogs.at(-1) === dialog}
+          onClose={() => setDialogs((current) => current.filter((other) => other !== dialog))}
         />
       ))}
     </main>
