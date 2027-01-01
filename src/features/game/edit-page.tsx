@@ -26,16 +26,8 @@ export const Route = createFileRoute('/games/$code')({
 function EditPage() {
   const { game: loaded, disconnected } = useLiveGame(Route.useLoaderData())
   const [dialogs, setDialogs] = useState<{ cell: Cell; id: string }[]>([])
-  const {
-    game,
-    save,
-    isSaving,
-    hasFailed,
-    isEditingBlocked,
-    retry,
-    externalVersion,
-    hasRemoteChange,
-  } = useEditorSave(loaded, disconnected, () => setDialogs([]))
+  const { game, save, isSaving, hasFailed, isEditingBlocked, retry, editorKey, hasRemoteChange } =
+    useEditorSave(loaded, disconnected, () => setDialogs([]))
   const { code, categories, rowCount } = game
   const questionCount = countQuestions(game)
   const cellCount = categories.length * rowCount
@@ -68,7 +60,17 @@ function EditPage() {
             title="Reset this game?"
             description="All scores go back to zero and every question can be played again. Questions and team names stay."
             action="Reset game"
-            onConfirm={() => save((version) => resetGame({ data: { code, version } }))}
+            onConfirm={() =>
+              save((version) => resetGame({ data: { code, version } }), {
+                update(draft) {
+                  delete draft.play
+                  for (const team of draft.teams) team.score = 0
+                  for (const category of draft.categories) {
+                    for (const question of category.questions) if (question) question.isUsed = false
+                  }
+                },
+              })
+            }
           >
             Reset game
           </ConfirmButton>
@@ -97,13 +99,11 @@ function EditPage() {
         </div>
       )}
       {!hasFailed && hasRemoteChange && (
-        <p role="alert">The game changed on another device. The latest board is shown.</p>
+        <p role="alert">
+          The game changed on another device. Drafts were discarded and the latest board is shown.
+        </p>
       )}
-      <div
-        key={externalVersion}
-        inert={isEditingBlocked || disconnected}
-        className="flex flex-col gap-8"
-      >
+      <div key={editorKey} inert={isEditingBlocked || disconnected} className="flex flex-col gap-8">
         <div className="flex items-start gap-3">
           <Checkbox
             id="ascending-order"

@@ -37,6 +37,12 @@ interface QuestionDialogProps {
   onClose: () => void
 }
 
+type Preview = { file: File; size: ImageSize }
+interface EditorQuestion extends Question {
+  localImage?: Preview
+  localAnswerImage?: Preview
+}
+
 function useQuestionFields(question: Question | null) {
   const [fields, setFields] = useState<{ question?: string; answer?: string; link?: string }>({})
   const [songEnabled, setHasSong] = useState<boolean>()
@@ -67,11 +73,21 @@ export function QuestionDialog({
   const [status, setStatus] = useState<'editing' | 'saving' | 'clearing' | 'failed'>('editing')
   const isClearing = status === 'clearing'
   const [error, setError] = useState<string>()
-  const question = findQuestion(game, cell)
+  const question: EditorQuestion | null = findQuestion(game, cell)
   const category = findCategory(game, cell.categoryId)
   const { hasSong, setHasSong, setFields, field } = useQuestionFields(question)
-  const clue = useImageField(question?.imageRevision, question?.imageSize, setError)
-  const solution = useImageField(question?.answerImageRevision, question?.answerImageSize, setError)
+  const clue = useImageField(
+    question?.imageRevision,
+    question?.imageSize,
+    question?.localImage,
+    setError,
+  )
+  const solution = useImageField(
+    question?.answerImageRevision,
+    question?.answerImageSize,
+    question?.localAnswerImage,
+    setError,
+  )
   const image = clue.image
   const answerImage = solution.image
   const busy = [
@@ -144,10 +160,9 @@ export function QuestionDialog({
           const target = findCategory(draft, cell.categoryId)
           if (!target) return
           const current = target.questions[cell.row]
-          const imageSize = image === undefined ? current?.imageSize : clue.preview?.size
-          const answerImageSize =
-            answerImage === undefined ? current?.answerImageSize : solution.preview?.size
-          target.questions[cell.row] = {
+          const imageSize = clue.imageSize
+          const answerImageSize = solution.imageSize
+          const updated: EditorQuestion = {
             question,
             answer,
             ...(song && { song }),
@@ -155,10 +170,13 @@ export function QuestionDialog({
             ...(image === undefined &&
               current?.imageRevision && { imageRevision: current.imageRevision }),
             ...(imageSize && { imageSize }),
+            ...(clue.preview && { localImage: clue.preview }),
             ...(answerImage === undefined &&
               current?.answerImageRevision && { answerImageRevision: current.answerImageRevision }),
             ...(answerImageSize && { answerImageSize }),
+            ...(solution.preview && { localAnswerImage: solution.preview }),
           }
+          target.questions[cell.row] = updated
         },
       },
     )
@@ -290,12 +308,13 @@ export function QuestionDialog({
 function useImageField(
   revision: string | undefined,
   imageSize: ImageSize | undefined,
+  local: Preview | undefined,
   setError: (message: string | undefined) => void,
 ) {
-  const [preview, setPreview] = useState<{ file: File; size: ImageSize }>()
+  const [preview, setPreview] = useState<Preview>()
   const [image, setImage] = useState<Blob | null>()
   const [isPreparing, startPreparing] = useTransition()
-  const hasImage = willHaveImage(!!revision, image)
+  const hasImage = willHaveImage(!!revision || !!local, image)
   function selectImage(file: File | undefined) {
     if (!file || isPreparing) return
     setError(undefined)
@@ -320,7 +339,16 @@ function useImageField(
     setImage(null)
     setError(undefined)
   }
-  return { preview, image, hasImage, revision, imageSize, isPreparing, selectImage, remove }
+  return {
+    preview: preview ?? (image === undefined ? local : undefined),
+    image,
+    hasImage,
+    revision,
+    imageSize: image === undefined ? imageSize : preview?.size,
+    isPreparing,
+    selectImage,
+    remove,
+  }
 }
 
 function ImageField({

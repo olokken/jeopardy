@@ -37,6 +37,14 @@ import { QuestionButton } from './question-button'
 import { ConfirmButton } from './confirm-button'
 import { EditableValue } from './editable-value'
 
+type BoardAnimation =
+  | { type: 'question'; from: string; to: string; delta?: DragEndEvent['delta'] }
+  | { type: 'category'; positions: Map<HTMLElement, number> }
+
+function cellId(categoryId: string, row: number) {
+  return `${categoryId}:${row}`
+}
+
 interface EditBoardProps {
   game: Game
   save: EditorSave
@@ -59,19 +67,17 @@ export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
   const canMoveCategory = categories.length > 1
   const version = game.version ?? 0
   const grid = useRef<HTMLDivElement>(null)
-  const move = useRef<
-    { from: string; to: string; delta?: DragEndEvent['delta'] } | Map<HTMLElement, number> | null
-  >(null)
+  const animation = useRef<BoardAnimation | null>(null)
 
   useLayoutEffect(() => {
-    const action = move.current
+    const action = animation.current
     if (!action || !grid.current) return
-    move.current = null
+    animation.current = null
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     const timing = { duration: 150, easing: 'ease-out' }
-    if (action instanceof Map) {
+    if (action.type === 'category') {
       if (reducedMotion) return
-      for (const [cell, left] of action) {
+      for (const [cell, left] of action.positions) {
         const offset = left - cell.offsetLeft
         if (offset)
           cell.animate?.([{ transform: `translateX(${offset}px)` }, { transform: 'none' }], timing)
@@ -102,7 +108,11 @@ export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
   function reorder(categoryId: string, toIndex: number) {
     if (!canMoveCategory || !categories[toIndex] || categories[toIndex].id === categoryId) return
     const cells = grid.current?.querySelectorAll<HTMLElement>('[data-cell]')
-    if (cells) move.current = new Map(Array.from(cells, (cell) => [cell, cell.offsetLeft]))
+    if (cells)
+      animation.current = {
+        type: 'category',
+        positions: new Map(Array.from(cells, (cell) => [cell, cell.offsetLeft])),
+      }
     save((version) => moveCategory({ data: { code, categoryId, toIndex, version } }), {
       update(draft) {
         const from = draft.categories.findIndex((category) => category.id === categoryId)
@@ -113,9 +123,10 @@ export function EditBoard({ game, save, onOpenCell }: EditBoardProps) {
 
   function swap(categoryId: string, row: number, toRow: number, delta?: DragEndEvent['delta']) {
     if (!canMove || row === toRow || toRow < 0 || toRow >= rowCount) return
-    move.current = {
-      from: `${categoryId}:${row}`,
-      to: `${categoryId}:${toRow}`,
+    animation.current = {
+      type: 'question',
+      from: cellId(categoryId, row),
+      to: cellId(categoryId, toRow),
       ...(delta && { delta }),
     }
     save((version) => moveQuestion({ data: { code, categoryId, row, toRow, version } }), {
@@ -386,7 +397,7 @@ function EditCell({ code, category, row, onOpen, canMove, canDrop, onMove }: Edi
   const question = category.questions[row]
   const label = `${category.name} for ${getPoints(row)}`
 
-  const id = `${category.id}:${row}`
+  const id = cellId(category.id, row)
   const data = { categoryId: category.id, row }
   const {
     setNodeRef: setDragRef,

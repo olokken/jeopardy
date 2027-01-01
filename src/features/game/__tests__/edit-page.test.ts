@@ -9,10 +9,12 @@ import {
   addRow,
   deleteCategory,
   deleteRow,
+  deleteTeam,
   getGame,
   getQuestionImage,
   moveCategory,
   moveQuestion,
+  renameCategory,
   renameTeam,
   resetGame,
   saveQuestion,
@@ -221,7 +223,7 @@ it('shows the saved name again when renaming fails', async () => {
   await user.type(name, 'Green{Enter}')
 
   expect(screen.getByRole('alert').textContent).toContain('Could not save')
-  expect(name.value).toBe('Red')
+  expect(screen.getByLabelText<HTMLInputElement>('Name of team Red').value).toBe('Red')
 })
 
 it('offers to try again when the game cannot be loaded', async () => {
@@ -289,6 +291,33 @@ it('previews a local image and retries an image-only save without losing it', as
   expect(data?.get('question')).toBe('')
   expect(data?.get('image')).toMatchObject({ type: 'image/avif', size: 7 })
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('keeps a pending image-only clue editable after moving it', async () => {
+  const user = userEvent.setup()
+  stubImageProcessing()
+  const upload = createDeferred<null>()
+  vi.mocked(uploadQuestion).mockReturnValueOnce(upload.promise)
+  await renderPath('/games/ABC234')
+  await user.click(screen.getByRole('button', { name: 'Music for 200, empty' }))
+  await user.upload(
+    screen.getByLabelText('Add image'),
+    new File([new Uint8Array([255, 216, 255])], 'photo.jpg', { type: 'image/jpeg' }),
+  )
+  await user.type(screen.getByLabelText('Answer'), 'Bergen')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Music for 200, image' }), {
+    key: 'ArrowUp',
+  })
+  await user.click(screen.getByRole('button', { name: 'Music for 100, image' }))
+  expect(screen.getByLabelText('Replace image')).toBeTruthy()
+  expect(await screen.findByAltText('Question image')).toBeTruthy()
+  await user.type(screen.getByLabelText('Answer'), '!')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByText('Bergen!')).toBeTruthy()
+  upload.resolve(null)
+  await waitFor(() => expect(saveQuestion).toHaveBeenCalledTimes(1))
+  expect(uploadQuestion).toHaveBeenCalledTimes(1)
 })
 
 it('indicates an image without fetching it and prevents removing the only clue', async () => {
@@ -629,6 +658,60 @@ it('moves new columns and edits new rows before creation finishes', async () => 
   })
 })
 
+it('discards an unfinished rename when the move before it fails', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveCategory).mockImplementationOnce(async () => {
+    await saving.promise
+    throw new Error('offline')
+  })
+  await renderPath('/games/ABC234')
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move category Music' }), {
+    key: 'ArrowLeft',
+  })
+  fireEvent.change(screen.getByDisplayValue('Music'), { target: { value: 'Jazz' } })
+  saving.resolve(null)
+  await screen.findByRole('alert')
+  expect(screen.queryByDisplayValue('Jazz')).toBeNull()
+  fireEvent.blur(screen.getByDisplayValue('Music'))
+  expect(renameCategory).not.toHaveBeenCalled()
+})
+
+it('keeps a confirmed move and discards edits after a failed row change', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveQuestion).mockReturnValueOnce(saving.promise)
+  vi.mocked(addRow).mockRejectedValueOnce(new Error('Game changed'))
+  await renderPath('/games/ABC234')
+  const remote = structuredClone(game)
+  remote.categories[0]?.questions.reverse()
+  vi.mocked(getGame).mockResolvedValue({ ...remote, version: 2, requiresAscendingOrder: true })
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 100' }), { key: 'ArrowDown' })
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 200' }), { key: 'ArrowDown' })
+  expect(screen.getByRole('button', { name: 'Geography for 300' }).textContent).toContain('Oslo')
+  saving.resolve(null)
+  await screen.findByRole('alert')
+  expect(screen.getByRole('button', { name: 'Geography for 200' }).textContent).toContain('Oslo')
+  expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true')
+  expect(moveQuestion).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Geography for 200' }), { key: 'ArrowUp' })
+  expect(moveQuestion).toHaveBeenLastCalledWith({
+    data: { code: game.code, categoryId: 'geography', row: 1, toRow: 0, version: 2 },
+  })
+})
+
+it('keeps the confirmed team deletion visible if the refresh fails', async () => {
+  vi.mocked(getGame).mockResolvedValueOnce({
+    ...game,
+    teams: [...game.teams, { id: 'green', name: 'Green', score: 0 }],
+  })
+  await renderPath('/games/ABC234')
+  vi.mocked(getGame).mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete team Red' }))
+  await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByDisplayValue('Red')).toBeNull()
+  expect(deleteTeam).toHaveBeenCalledTimes(1)
+})
+
 it('retries a failed refresh without resending or reporting a confirmed move as failed', async () => {
   await renderPath('/games/ABC234')
   vi.mocked(getGame)
@@ -663,13 +746,16 @@ it('discards later edits on conflict and blocks editing until retry succeeds', a
   saving.resolve(null)
   const retry = await screen.findByRole('button', { name: 'Retry' })
   expect(screen.queryByText('300')).toBeNull()
-  expect(screen.getByText('Oslo').closest('[inert]')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.queryByText('300')).toBeNull()
   fireEvent.click(retry)
   await waitFor(() =>
     expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true'),
   )
-  expect(screen.getByText('Oslo').closest('[inert]')).toBeNull()
   expect(addRow).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+  expect(screen.getByText('300')).toBeTruthy()
+  expect(addRow).toHaveBeenCalledTimes(1)
 })
 
 it('moves a column when its handle is dropped on another category name', async () => {
@@ -697,21 +783,37 @@ it('keeps the category order if saving a move fails', async () => {
 })
 
 it('moves a question to the dropped point value and keeps it there after refresh', async () => {
+  const saving = createDeferred<null>()
+  vi.mocked(moveQuestion).mockReturnValueOnce(saving.promise)
   await renderPath('/games/ABC234')
   const source = screen.getByRole('button', { name: 'Geography for 100' })
   const target = screen.getByRole('button', { name: 'Geography for 200, empty' })
   const saved = structuredClone(game)
+  saved.version = 1
   saved.categories[0]?.questions.reverse()
   vi.mocked(getGame).mockResolvedValue(saved)
 
-  drag(source, target)
-
-  expect(moveQuestion).toHaveBeenCalledWith({
-    data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
-  })
-  const moved = await screen.findByRole('button', { name: 'Geography for 200' })
-  expect(within(moved).getByText('Oslo')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Geography for 100, empty' })).toBeTruthy()
+  const animate = vi.fn()
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+  Object.defineProperty(HTMLElement.prototype, 'animate', { value: animate, configurable: true })
+  try {
+    drag(source, target)
+    expect(moveQuestion).toHaveBeenCalledWith({
+      data: { code: 'ABC234', categoryId: 'geography', row: 0, toRow: 1, version: 0 },
+    })
+    const moved = screen.getByRole('button', { name: 'Geography for 200' })
+    expect(within(moved).getByText('Oslo')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Geography for 100, empty' })).toBeTruthy()
+    expect(animate.mock.contexts.filter((node) => node === moved)).toHaveLength(1)
+    animate.mockClear()
+    saving.resolve(null)
+    await screen.findByRole('link', { name: 'Play' })
+    expect(screen.getByRole('button', { name: 'Geography for 200' })).toBe(moved)
+    expect(animate).not.toHaveBeenCalled()
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'animate', original)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+  }
 })
 
 it('ignores drops in another category and keeps the question if saving fails', async () => {
@@ -724,7 +826,9 @@ it('ignores drops in another category and keeps the question if saving fails', a
 
   drag(source, screen.getByRole('button', { name: 'Geography for 200, empty' }))
   expect((await screen.findByRole('alert')).textContent).toContain('Could not save')
-  expect(within(source).getByText('Oslo')).toBeTruthy()
+  expect(
+    within(screen.getByRole('button', { name: 'Geography for 100' })).getByText('Oslo'),
+  ).toBeTruthy()
 })
 
 it('cancels a question drag with Escape and supports moving by keyboard', async () => {

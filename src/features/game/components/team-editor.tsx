@@ -57,7 +57,11 @@ export function TeamEditor({
                 action="Delete team"
                 needsConfirmation={score !== 0}
                 onConfirm={() =>
-                  save((version) => deleteTeam({ data: { code, teamId: id, version } }))
+                  save((version) => deleteTeam({ data: { code, teamId: id, version } }), {
+                    update(draft) {
+                      draft.teams = draft.teams.filter((team) => team.id !== id)
+                    },
+                  })
                 }
               >
                 <Trash2Icon />

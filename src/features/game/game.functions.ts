@@ -12,7 +12,9 @@ const gameSchema = z.object({ code: gameCodeSchema })
 const editSchema = gameSchema.extend({ version: z.int().min(0) })
 const categorySchema = editSchema.extend({ categoryId: z.string() })
 const cellSchema = categorySchema.extend({ row: z.int().min(0) })
+const playCellSchema = cellSchema.omit({ version: true })
 const teamSchema = gameSchema.extend({ teamId: z.string() })
+const editTeamSchema = teamSchema.extend({ version: editSchema.shape.version })
 
 export const createGame = createServerFn({ method: 'POST' }).handler(
   async () => await convex.mutation(api.games.create, { serverKey: env.SERVER_KEY }),
@@ -102,7 +104,7 @@ export const deleteRow = createServerFn({ method: 'POST' })
   )
 
 export const getQuestionImage = createServerFn({ method: 'POST' })
-  .validator(cellSchema.omit({ version: true }).extend({ revision: z.string() }))
+  .validator(playCellSchema.extend({ revision: z.string() }))
   .handler(async ({ data }) => {
     const image = await convex.mutation(api.board.getImage, { ...data, serverKey: env.SERVER_KEY })
     if (!image) return new Response(null, { status: 409 })
@@ -169,7 +171,7 @@ export const clearQuestion = createServerFn({ method: 'POST' })
   )
 
 export const setQuestionUsed = createServerFn({ method: 'POST' })
-  .validator(cellSchema.omit({ version: true }).extend({ id: z.string(), isUsed: z.boolean() }))
+  .validator(playCellSchema.extend({ id: z.string(), isUsed: z.boolean() }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.board.setQuestionUsed, { ...data, serverKey: env.SERVER_KEY }),
@@ -183,14 +185,14 @@ export const addTeam = createServerFn({ method: 'POST' })
   )
 
 export const renameTeam = createServerFn({ method: 'POST' })
-  .validator(teamSchema.extend({ version: editSchema.shape.version, name: nameSchema }))
+  .validator(editTeamSchema.extend({ name: nameSchema }))
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.renameTeam, { ...data, serverKey: env.SERVER_KEY }),
   )
 
 export const deleteTeam = createServerFn({ method: 'POST' })
-  .validator(teamSchema.extend({ version: editSchema.shape.version }))
+  .validator(editTeamSchema)
   .handler(
     async ({ data }) =>
       await convex.mutation(api.teams.deleteTeam, { ...data, serverKey: env.SERVER_KEY }),
