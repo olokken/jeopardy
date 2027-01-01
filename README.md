@@ -1,10 +1,21 @@
 # Jeopardy
 
-Create a Jeopardy game, get a code, and use the code to build a board with categories and questions. Then play it on one shared screen, with a host who opens questions and keeps score.
+[**Open Jeopardy**](https://jeopardy-iota-orcin.vercel.app)
 
-Built with TanStack Start with server-side rendering, shadcn/ui on Tailwind CSS, T3 Env, and [Convex](https://convex.dev) for storage.
+Build a custom trivia board and host a game for teams. Run the game from your phone or laptop while the audience follows the board and scores on a second screen.
+
+## Host a game
+
+1. Select **Create game** and save the game code. Use **Open game** to return to the board later.
+2. Name your teams and categories, then add questions and answers. You can include images or link a Spotify track for a music round.
+3. Select **Open display** and put the read-only view on a TV or projector.
+4. Select **Play** on your device. Open questions, reveal answers, and update team scores. The display follows along automatically.
+
+Keep the game code private. Anyone with the code can see the answers and edit the game.
 
 ## Local development
+
+The app uses TanStack Start for server-side rendering, shadcn/ui and Tailwind CSS for the interface, T3 Env for configuration, and [Convex](https://convex.dev) for storage.
 
 Install [Mise](https://mise.jdx.dev/) and run these commands from the repository root. Mise installs the Node and pnpm versions pinned in [mise.toml](mise.toml).
 
